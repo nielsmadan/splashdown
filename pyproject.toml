@@ -111,4 +111,5 @@ include = [
     "README.md",
     "provision-spec.md",
     "pyproject.toml",
+    "uv.lock",
 ]
