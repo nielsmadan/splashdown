@@ -141,8 +141,8 @@ ownership is a comment- and whitespace-aware question `tomllib` cannot answer.
   than guessing.
 
 Release and Homebrew maintenance live in [docs/tech/release.md](docs/tech/release.md). Never tag a
-release unless explicitly asked, never hand-edit `CHANGELOG.md`, and keep release version, lock,
-and tag ordering as documented there.
+release unless explicitly asked, and keep release version, lock, and tag ordering as documented
+there.
 
 ## Documentation
 

@@ -20,7 +20,7 @@ workflows:
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'astral-sh/setup-uv@v10.4.0'
-        - 'nielsmadan/curtaincall@v2.1.0'
+        - 'nielsmadan/curtaincall@v2.4.0'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
@@ -81,8 +81,8 @@ dependencies:
         commit: 'sha1-25dd0e34f4fe68f24cc83900b1fe3fe149efef98'
         owner_id: 27347476
         repo_id: 371068214
-    'nielsmadan/curtaincall@v2.1.0':
-        ref: 'v2.1.0'
-        commit: 'sha1-60bcd1a64e8a4df426414f891c61eced04d14d80'
+    'nielsmadan/curtaincall@v2.4.0':
+        ref: 'v2.4.0'
+        commit: 'sha1-0095974aee23a164162192d9346f176457395788'
         owner_id: 701154
         repo_id: 1418051787

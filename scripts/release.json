@@ -3,6 +3,7 @@
   "version_parts": 3,
   "initial_version": "0.1.0",
   "sign": true,
+  "changelog": "CHANGELOG.md",
   "preflight": [
     [
       "just",
@@ -21,15 +22,13 @@
     "git",
     "python3",
     "just",
-    "uv",
-    "uvx"
+    "uv"
   ],
   "stages": [
     {
       "files": [
         "pyproject.toml",
-        "uv.lock",
-        "CHANGELOG.md"
+        "uv.lock"
       ],
       "commands": [
         [
@@ -40,14 +39,6 @@
         [
           "uv",
           "lock"
-        ],
-        [
-          "uvx",
-          "git-cliff@2.13.1",
-          "--tag",
-          "v{version}",
-          "-o",
-          "CHANGELOG.md"
         ]
       ],
       "message": "chore: release {version}"
@@ -56,10 +47,5 @@
   "name": "Splashdown",
   "repository": "nielsmadan/splashdown",
   "workflow": "release.yml",
-  "suggest": [
-    "uvx",
-    "git-cliff@2.13.1",
-    "--bumped-version"
-  ],
   "success_message": "GitHub release and Homebrew formula update"
 }

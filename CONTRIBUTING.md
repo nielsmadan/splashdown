@@ -64,7 +64,7 @@ Use one of three types, no scopes:
 
 `feat` and `fix` appear in the [changelog](CHANGELOG.md). `chore` is skipped. Mark a breaking
 change with `feat!:` / `fix!:` or a `BREAKING CHANGE:` footer, and it surfaces under **Breaking
-Changes**. Keep the subject short and the body shorter, or omit the body entirely.
+changes**. Keep the subject short and the body shorter, or omit the body entirely.
 
 ## Reporting bugs and security issues
 

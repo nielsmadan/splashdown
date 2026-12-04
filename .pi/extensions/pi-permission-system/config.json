@@ -2,7 +2,6 @@
   "permission": {
     "bash": {
       "just build *": "allow",
-      "just changelog *": "allow",
       "just check *": "allow",
       "just clean *": "allow",
       "just coverage *": "allow",

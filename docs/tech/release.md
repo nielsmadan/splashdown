@@ -7,14 +7,14 @@ Splashdown publishes Python artifacts through GitHub Releases and distributes th
 
 ## Release commands
 
-Releases use [curtains](https://github.com/nielsmadan/curtaincall); install it first with
-`brew install nielsmadan/tap/curtaincall`. `just release` forwards its arguments to curtains, which
-reads the policy in `scripts/release.json`. It derives a proposed version with the pinned git-cliff
-configuration: `feat` produces a minor release, `fix` a patch release, and a breaking change a
-minor release while on `0.x`. It runs `just check`, `just coverage`, and `just build`, then shows
-the version, affected files, push destination, and publication steps. Enter `y` to confirm, enter a
-different version or bump and then confirm, or press Enter to cancel. Release edits begin only after
-confirmation.
+Releases use [curtains](https://github.com/nielsmadan/curtaincall) 2.4 or later; install it first
+with `brew install nielsmadan/tap/curtaincall`. `just release` forwards its arguments to curtains,
+which reads the policy in `scripts/release.json`. It proposes a version from the conventional
+commits since the last tag: `feat` produces a minor release, `fix` or `perf` a patch release, and a
+breaking change a minor release while on `0.x`. It runs `just check`, `just coverage`, and
+`just build`, then shows the version, affected files, push destination, and publication steps.
+Enter `y` to confirm, enter a different version or bump and then confirm, or press Enter to cancel.
+Release edits begin only after confirmation.
 
 ```sh
 just release
@@ -25,27 +25,26 @@ just release patch --yes
 ```
 
 `patch`, `minor`, `major`, and exact versions all use the same confirmation flow. `--dry-run`
-inspects local and remote Git state and calculates a proposal without publishing. It skips the
-tool check and every policy command, including the quality checks, build, and git-cliff suggestion,
-so its proposal is the conventional-commit estimate. `--yes` explicitly bypasses the prompt;
-unattended invocations otherwise fail. A release with no automatic bump requires an explicit
-version or bump.
+inspects local and remote Git state and prints the proposal and the changelog entry the release
+would add, without publishing. It skips the tool check and every policy command, including the
+quality checks and build. `--yes` explicitly bypasses the prompt; unattended invocations otherwise
+fail. A release with no automatic bump requires an explicit version or bump.
 
 Run from a clean `main` checkout with complete history and Git push access to the repository.
 Every historical `vMAJOR.MINOR.PATCH` tag must exist both locally and on origin and peel to the
 same commit, not only the latest. Curtains never fetches: the fetched `origin/main` must be an
 ancestor of `HEAD`, so fetch first when origin may have moved. Existing local commits are included
-in the push. A real release requires Git, Python 3.13+, Just, and uv/uvx. `scripts/release.json`
+in the push. A real release requires Git, Python 3.13+, Just, and uv. `scripts/release.json`
 declares checks and preparation steps; curtains uses Git for remote inspection, tagging, and
 pushing.
 
-The recipe updates `pyproject.toml`, regenerates `uv.lock` and `CHANGELOG.md`, commits those files,
-and atomically pushes `main` with its annotated release tag. The GitHub workflow then verifies the
-tag, builds and tests the package, publishes a GitHub release, and updates the Homebrew formula.
-The command finishes after the push and prints workflow and release links. Publication runs
-asynchronously; local success confirms the Git push, and the linked workflow reports publication
-success or failure. CI uses `gh` to create the GitHub release record and upload artifacts, which
-Git cannot do. Do not run a release unless explicitly requested.
+The recipe updates `pyproject.toml`, regenerates `uv.lock`, adds the release's entry to the top of
+`CHANGELOG.md`, commits those files, and atomically pushes `main` with its annotated release tag.
+The GitHub workflow then verifies the tag, builds and tests the package, publishes a GitHub release,
+and updates the Homebrew formula. The command finishes after the push and prints workflow and
+release links. Publication runs asynchronously; local success confirms the Git push, and the linked
+workflow reports publication success or failure. CI uses `gh` to create the GitHub release record
+and upload artifacts, which Git cannot do. Do not run a release unless explicitly requested.
 
 Failed preparation or push leaves local changes/commits/tags available for inspection. Failed
 publication leaves the remote tag in place; inspect the linked workflow, address the cause, and
@@ -58,16 +57,16 @@ published tag or asset.
 The workflow has two jobs, and each installs `curtains` with the `nielsmadan/curtaincall` action,
 whose pinned version is the `curtains` version it runs. `verify` runs `curtains ci validate-tag` to
 check that the tag is annotated, identifies the pushed commit, and is contained in `origin/main`;
-checks out the exact tagged source; runs the full
-quality gate (Ruff, Pylint import cycles, mypy, pytest with branch coverage); builds the sdist and
-then the wheel from that sdist; installs both artifacts into isolated virtual environments and
-checks `splash --version` in each; verifies the locked Homebrew resources and generated formula;
-and saves a release bundle (artifacts, source checksum, formula, and git-cliff notes, linked to the
-tag from `curtains ci previous-tag`) as a workflow artifact. `publish` revalidates the tag against
-the verified commit, creates or reconciles the GitHub release with `curtains ci publish`, and
-validates and pushes the bundled Homebrew formula. Prereleases are published with `--prerelease`
-and `--not-latest`. `scripts/release_workflow.py` only checks the tag against the project version
-and derives prerelease status from the classifiers.
+checks out the exact tagged source; runs the full quality gate (Ruff, Pylint import cycles, mypy,
+pytest with branch coverage); builds the sdist and then the wheel from that sdist; installs both
+artifacts into isolated virtual environments and checks `splash --version` in each; verifies the
+locked Homebrew resources and generated formula; and saves a release bundle (artifacts, source
+checksum, formula, and release notes: the version's `CHANGELOG.md` entry as tagged, from `curtains
+ci notes`, plus a compare link) as a workflow artifact. `publish` revalidates the tag against the
+verified commit, creates or reconciles the GitHub release with `curtains ci publish`, and validates
+and pushes the bundled Homebrew formula. Prereleases are published with `--prerelease` and
+`--not-latest`. `scripts/release_workflow.py` only checks the tag against the project version and
+derives prerelease status from the classifiers.
 
 Every action in the repository's workflows is locked to a commit in
 `.github/workflows/actions.lock`. Run `gh actions-lock` after adding a workflow or an action;
@@ -86,12 +85,11 @@ lock with a new commit and release; never replace a published tag.
 
 ## Changelog and tags
 
-`just changelog` regenerates `CHANGELOG.md` with the git-cliff version pinned in `Justfile`.
-`CHANGELOG.md` is generated output and must not be edited by hand. git-cliff includes `feat` and
-`fix` changes and omits internal `chore`, docs, CI, dependency, and merge commits. Mark breaking
-changes with `feat!:` / `fix!:` or a `BREAKING CHANGE:` footer so they appear in the breaking
-changes section. `cliff.toml` only treats strict `vMAJOR.MINOR.PATCH` tags as releases, matching
-the workflow's tag validation.
+Each release adds its entry to the top of `CHANGELOG.md`; `just release --dry-run` prints it, and
+earlier entries are never rewritten. The entry lists the release's `feat` and `fix`/`perf` commits
+and leaves out other commits. Mark breaking changes with `feat!:` / `fix!:` or a `BREAKING CHANGE:`
+footer so they appear in the breaking changes section. Curtains only treats strict
+`vMAJOR.MINOR.PATCH` tags as releases, matching the workflow's tag validation.
 
 Release tags pass `-m` intentionally. The maintainer has `tag.gpgsign = true`; without an explicit
 message, an annotated tag opens an editor and stalls the non-interactive recipe.

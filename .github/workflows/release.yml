@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
 
-      - uses: nielsmadan/curtaincall@v2.1.0
+      - uses: nielsmadan/curtaincall@v2.4.0
 
       - uses: actions/setup-python@v7.1.0
         with:
@@ -116,15 +116,8 @@ jobs:
             "https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${RELEASE_TAG}.tar.gz"
           sha256sum .cache/release/source.tar.gz | cut -d' ' -f1 \
             > .cache/release/bundle/source-sha256.txt
-          uvx git-cliff@2.13.1 --current --strip all \
-            -o .cache/release/bundle/release-notes.md
-          sed -i '/^## \[/d' .cache/release/bundle/release-notes.md
-          PREV_TAG=$(curtains ci previous-tag "$RELEASE_TAG" --directory "$GITHUB_WORKSPACE")
-          if [ -n "$PREV_TAG" ]; then
-            printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
-              "$GITHUB_REPOSITORY" "$PREV_TAG" "$RELEASE_TAG" \
-              >> .cache/release/bundle/release-notes.md
-          fi
+          curtains ci notes --directory "$GITHUB_WORKSPACE" "$RELEASE_TAG" \
+            > .cache/release/bundle/release-notes.md
 
       - name: Generate and verify Homebrew runtime resources
         run: |
@@ -155,7 +148,7 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
 
-      - uses: nielsmadan/curtaincall@v2.1.0
+      - uses: nielsmadan/curtaincall@v2.4.0
 
       - name: Revalidate trusted publication code
         env:

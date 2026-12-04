@@ -1,9 +1,6 @@
 # Splashdown — per-checkout resource provisioner.
 # `just` task runner: https://github.com/casey/just
 
-# git-cliff for CHANGELOG.md generation; pinned, run via uvx (no separate install).
-git_cliff := "git-cliff@2.13.1"
-
 [private]
 default:
     @just --list
@@ -122,14 +119,7 @@ demo:
     @uv run --with pillow --with numpy python docs/annotate_demo.py
     @echo "→ wrote docs/user/assets/demo.gif"
 
-# --- Changelog ---
-#
-# CHANGELOG.md is generated from feat/fix commits by git-cliff (config in cliff.toml);
-# chore/docs/deps are skipped. `release` regenerates it automatically.
-
-# Regenerate CHANGELOG.md from conventional commits.
-changelog:
-    @uvx {{git_cliff}} -o CHANGELOG.md
+# --- Release ---
 
 [positional-arguments]
 release *args:

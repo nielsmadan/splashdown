@@ -2,7 +2,7 @@
 
 All notable user-facing changes to splashdown. While the project is on `0.x` it follows
 [Semantic Versioning](https://semver.org) loosely: breaking changes may land in a minor
-release and are called out under **Breaking Changes**.
+release and are called out under **Breaking changes**.
 
 ## [0.18.0] - 2026-11-21
 
