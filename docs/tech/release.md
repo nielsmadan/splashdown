@@ -59,16 +59,25 @@ published tag or asset.
 The workflow has two jobs, and each installs `curtains` with the `nielsmadan/curtaincall` action,
 whose pinned version is the `curtains` version it runs. `verify` runs `curtains ci validate-tag` to
 check that the tag is annotated, identifies the pushed commit, and is contained in `origin/main`;
-checks out the exact tagged source; runs the full quality gate (Ruff, Pylint import cycles, mypy,
-pytest with branch coverage); builds the sdist and then the wheel from that sdist; installs both
-artifacts into isolated virtual environments and checks `splash --version` in each; verifies the
-locked Homebrew resources and generated formula; and saves a release bundle (artifacts, source
+checks out the exact tagged source; runs the full quality gate with `just check` and `just coverage`
+(Ruff, Pylint import cycles, mypy, pytest with branch coverage); runs `just check-dist`, which builds
+the sdist and then the wheel from that sdist and installs both into isolated virtual environments to
+check `splash --version` in each; runs `just check-homebrew-resources` to verify the locked
+Homebrew resources and generated formula; and saves a release bundle (artifacts, source
 checksum, formula, and release notes: the version's `CHANGELOG.md` entry as tagged, from `curtains
 ci notes`, plus a compare link) as a workflow artifact. `publish` revalidates the tag against the
 verified commit, creates or reconciles the GitHub release with `curtains ci publish`, and validates
 and pushes the bundled Homebrew formula. Prereleases are published with `--prerelease` and
 `--not-latest`. `scripts/release_workflow.py` only checks the tag against the project version and
 derives prerelease status from the classifiers.
+
+The tag workflow calls those recipes from its own checkout against the tagged source
+(`just --justfile ../Justfile --working-directory . <recipe>`), so a retry for an older tag runs
+`main`'s recipes, `scripts/homebrew_resources.py` and formula template. CI runs `just check` and
+`just coverage` on every push, and `just check-dist` and `just check-homebrew-resources` on every push
+to `main`, so a release finds the same checks already passing. The recipes write only to ignored
+paths: `dist/`, `.cache/` (the Homebrew output in `.cache/release/bundle/`), `htmlcov/` and
+`coverage.xml`.
 
 Every action in the repository's workflows is locked to a commit in
 `.github/workflows/actions.lock`. Run `gh actions-lock` after adding a workflow or an action;
@@ -103,16 +112,9 @@ virtual environment with `pip install build pytest pytest-cov pyyaml .`. PyYAML 
 configuration in tests. The trailing project argument matters: it installs Splashdown and its
 runtime dependencies before running `python -m pytest tests/ scripts/ -q`.
 
-Also reproduce the workflow's isolated artifact installation:
-
-```sh
-just build
-uv venv /tmp/splash-verify
-uv pip install --python /tmp/splash-verify/bin/python dist/splashdown-*.whl
-/tmp/splash-verify/bin/splash --version
-```
-
-Repeat with the `.tar.gz` sdist to cover both artifacts.
+Also reproduce the workflow's isolated artifact installation with `just check-dist`, which builds
+the sdist and wheel and installs each into a fresh temporary environment to check
+`splash --version`.
 
 ## Homebrew tap
 

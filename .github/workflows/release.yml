@@ -78,37 +78,20 @@ jobs:
             "$RELEASE_TAG" pyproject.toml >> "$GITHUB_OUTPUT"
           echo "VERSION=${RELEASE_TAG#v}" >> "$GITHUB_ENV"
 
-      - run: uv sync --frozen
-      - run: uv run ruff check
-      - run: uv run ruff format --check
-      - run: uv run pylint src/splashdown
-      - run: uv run mypy
-      - name: Test with branch coverage
-        run: |
-          mkdir -p .cache/release
-          uv run pytest tests/ scripts/ -q --cov --cov-branch \
-            --cov-report=term-missing --cov-fail-under=80 \
-            --basetemp="$RUNNER_TEMP/splashdown-pytest"
-      - name: Build sdist then wheel from sdist
-        run: |
-          rm -rf dist build
-          uv build --sdist
-          uv build --wheel "dist/splashdown-${VERSION}.tar.gz"
-          test -f "dist/splashdown-${VERSION}.tar.gz"
-          test -f "dist/splashdown-${VERSION}-py3-none-any.whl"
+      - uses: extractions/setup-just@v4.0.0
+        with:
+          just-version: "1.58.0"
 
-      - name: Verify isolated wheel and sdist installs
+      - run: uv sync --frozen
+      - run: just --justfile ../Justfile --working-directory . check
+      - run: just --justfile ../Justfile --working-directory . coverage
+      - name: Build and verify isolated wheel and sdist installs
+        run: just --justfile ../Justfile --working-directory . check-dist
+
+      - name: Copy distributions into the release bundle
         run: |
           mkdir -p .cache/release/bundle/dist
           cp dist/* .cache/release/bundle/dist/
-          uv venv --python 3.13 .cache/release/env-wheel
-          uv pip install --python .cache/release/env-wheel/bin/python \
-            "dist/splashdown-${VERSION}-py3-none-any.whl"
-          uv venv --python 3.13 .cache/release/env-sdist
-          uv pip install --python .cache/release/env-sdist/bin/python \
-            "dist/splashdown-${VERSION}.tar.gz"
-          test "$(.cache/release/env-wheel/bin/splash --version)" = "splashdown ${VERSION}"
-          test "$(.cache/release/env-sdist/bin/splash --version)" = "splashdown ${VERSION}"
 
       - name: Compute source checksum and generate release notes
         run: |
@@ -121,12 +104,8 @@ jobs:
 
       - name: Generate and verify Homebrew runtime resources
         run: |
-          uv run python ../scripts/homebrew_resources.py \
-            --source-sha "$(cat .cache/release/bundle/source-sha256.txt)" \
-            --cache "$RUNNER_TEMP/homebrew-resources" \
-            --verify-install "$RUNNER_TEMP/homebrew-venv" \
-            --output .cache/release/bundle/splashdown.rb
-          ruby -c .cache/release/bundle/splashdown.rb
+          just --justfile ../Justfile --working-directory . \
+            check-homebrew-resources "$(cat .cache/release/bundle/source-sha256.txt)"
 
       - name: Save verified release bundle
         uses: actions/upload-artifact@v7.0.2

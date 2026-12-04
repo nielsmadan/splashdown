@@ -46,9 +46,14 @@ test-verbose:
 smoke-first-use:
     @bash tests/smoke/first-use-vite.sh
 
-# Run tests with a coverage report (terminal + HTML in htmlcov/).
+# Run tests with the coverage gate (fail_under in pyproject.toml); reports in htmlcov/ and coverage.xml.
 coverage:
-    @uv run pytest --cov --cov-report=term-missing --cov-report=html -q
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base=$(mktemp -d)
+    trap 'rm -rf "$base"' EXIT
+    uv run pytest tests/ scripts/ -q --cov --cov-report=term-missing --cov-report=html \
+        --cov-report=xml --basetemp="$base/pytest"
 
 # Lint with ruff.
 lint:
@@ -79,6 +84,45 @@ build:
     @rm -rf dist build *.egg-info
     @uv build --sdist
     @uv build --wheel dist/splashdown-*.tar.gz
+
+# Build the sdist and wheel, then install each into a fresh environment and smoke-test it.
+check-dist: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=$(uv version --short)
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    for archive in "dist/splashdown-${version}-py3-none-any.whl" "dist/splashdown-${version}.tar.gz"; do
+        if [ ! -f "$archive" ]; then
+            echo "check-dist: $archive was not built" >&2
+            exit 1
+        fi
+        env_dir="$work/$(basename "$archive")-env"
+        uv venv --quiet --python 3.13 "$env_dir"
+        uv pip install --quiet --python "$env_dir/bin/python" "$archive"
+        reported=$(cd "$work" && "$env_dir/bin/splash" --version)
+        if [ "$reported" != "splashdown $version" ]; then
+            echo "check-dist: $archive reports '$reported', expected 'splashdown $version'" >&2
+            exit 1
+        fi
+    done
+
+# Generate and verify the Homebrew runtime resources into .cache/release/bundle/splashdown.rb; source_sha defaults to HEAD's archive.
+check-homebrew-resources source_sha="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sha={{quote(source_sha)}}
+    if [ -z "$sha" ]; then
+        version=$(uv version --short)
+        sha=$(git archive --format=tar.gz --prefix="splashdown-${version}/" HEAD | shasum -a 256 | cut -d' ' -f1)
+    fi
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    mkdir -p .cache/release/bundle
+    uv run python {{quote(justfile_directory() / "scripts" / "homebrew_resources.py")}} \
+        --source-sha "$sha" --cache "$work/resources" --verify-install "$work/venv" \
+        --output .cache/release/bundle/splashdown.rb
+    ruby -c .cache/release/bundle/splashdown.rb
 
 # Install the current source as the global `splash` binary via uv.
 install:

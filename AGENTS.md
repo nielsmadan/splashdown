@@ -38,10 +38,11 @@ Run `just check`, not only pytest. For dependency or release changes, also repro
 install verification in a clean virtual environment as documented in
 [docs/tech/release.md](docs/tech/release.md#clean-environment-verification).
 
-Coverage uses the `fail_under = 80` value in `pyproject.toml` and is enforced by CI and the pre-push
-hook. `just check` intentionally stays fast and does not collect coverage. The pre-push hook runs
-`just check`, `just coverage` and `just build` through `curtains run`, so pushing needs `curtains`
-on `PATH` and lets `just release` skip checks the push already passed.
+Coverage uses the `fail_under = 80` value in `pyproject.toml` and is enforced by `just coverage`,
+which CI, the release workflow and the pre-push hook all run. `just check` intentionally stays fast
+and does not collect coverage. The pre-push hook runs `just check`, `just coverage` and `just build`
+through `curtains run`, so pushing needs `curtains` on `PATH` and lets `just release` skip checks
+the push already passed.
 
 This repository's hooks are defined in `lefthook.yml` and installed with `just setup`. It does not
 dogfood Splashdown provisioning: there is no repository `splashdown.toml` or managed

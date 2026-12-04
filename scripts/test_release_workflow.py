@@ -1,10 +1,8 @@
 import importlib.util
 import json
 import os
-import re
 import subprocess
 import sys
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -57,13 +55,10 @@ def test_project_metadata_rejects_invalid_or_mismatched_version(
         release_workflow.project_metadata(tag, project)
 
 
-def test_workflow_coverage_step_keeps_temporary_directories_outside_git(tmp_path: Path) -> None:
-    workflow = SCRIPT.parent.parent / ".github/workflows/release.yml"
-    match = re.search(
-        r"      - name: Test with branch coverage\n        run: \|\n((?:          .*\n)+)",
-        workflow.read_text(encoding="utf-8"),
-    )
-    assert match is not None
+def test_coverage_recipe_keeps_temporary_directories_outside_git_and_writes_the_report(
+    tmp_path: Path,
+) -> None:
+    justfile = SCRIPT.parent.parent / "Justfile"
     checkout = tmp_path / "checkout"
     subprocess.run(["git", "init", str(checkout)], check=True, capture_output=True)
     runner_temp = tmp_path / "runner temp"
@@ -95,12 +90,12 @@ def test_workflow_coverage_step_keeps_temporary_directories_outside_git(tmp_path
     uv.chmod(0o755)
     environment = dict(
         os.environ,
-        PATH=f"{commands}{os.pathsep}{os.defpath}",
-        RUNNER_TEMP=str(runner_temp),
+        PATH=f"{commands}{os.pathsep}{os.environ['PATH']}",
+        TMPDIR=str(runner_temp),
     )
     environment.pop("PYTEST_ADDOPTS", None)
     completed = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", textwrap.dedent(match[1])],
+        ["just", "--justfile", str(justfile), "--working-directory", str(checkout), "coverage"],
         cwd=checkout,
         env=environment,
         text=True,
@@ -109,6 +104,5 @@ def test_workflow_coverage_step_keeps_temporary_directories_outside_git(tmp_path
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "1 passed" in completed.stdout
-    results = list((runner_temp / "splashdown-pytest").glob("*/result"))
-    assert results
-    assert all(path.read_text(encoding="utf-8") == "passed" for path in results)
+    assert (checkout / "coverage.xml").is_file()
+    assert list(runner_temp.iterdir()) == []

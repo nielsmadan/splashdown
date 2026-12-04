@@ -5,6 +5,7 @@ on:
     branches: ["**"]
     tags-ignore: ["v*"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,20 +25,15 @@ jobs:
       - name: Sync dev dependencies
         run: uv sync --group dev
 
-      - name: Ruff lint
-        run: uv run ruff check
+      - uses: extractions/setup-just@v4.0.0
+        with:
+          just-version: "1.58.0"
 
-      - name: Ruff format check
-        run: uv run ruff format --check
+      - name: Check
+        run: just check
 
-      - name: Check circular imports
-        run: uv run pylint src/splashdown
-
-      - name: Type check
-        run: uv run mypy
-
-      - name: Test
-        run: uv run pytest -q --cov --cov-report=xml
+      - name: Test with the coverage gate
+        run: just coverage
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7.1.1
@@ -45,3 +41,29 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
           fail_ci_if_error: false
+
+  release-checks:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.8.10"
+          python-version: "3.13"
+
+      - uses: extractions/setup-just@v4.0.0
+        with:
+          just-version: "1.58.0"
+
+      - name: Sync dev dependencies
+        run: uv sync --group dev
+
+      - name: Build and verify isolated wheel and sdist installs
+        run: just check-dist
+
+      - name: Generate and verify Homebrew runtime resources
+        run: just check-homebrew-resources
