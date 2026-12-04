@@ -9,15 +9,17 @@ pre-commit:
       run: uv run ruff check {staged_files}
 
 pre-push:
+  piped: true
   commands:
     check:
-      run: just check
+      run: curtains run -- just check
       priority: 1
     coverage:
-      # just check runs the tests; this re-runs them under --cov, which enforces
-      # fail_under (see [tool.coverage.report]).
-      run: uv run pytest -q --cov
+      run: curtains run -- just coverage
       priority: 2
+    build:
+      run: curtains run -- just build
+      priority: 3
     docs:
       # Only when docs actually changed; strict fails the push on broken links/nav.
       glob:
@@ -25,5 +27,4 @@ pre-push:
         - "mkdocs.yml"
         - "README.md"
       run: uv run --group docs zensical build -f mkdocs.yml --strict
-      priority: 3
-
+      priority: 4

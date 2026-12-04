@@ -12,7 +12,9 @@ with `brew install nielsmadan/tap/curtaincall`. `just release` forwards its argu
 which reads the policy in `scripts/release.json`. It proposes a version from the conventional
 commits since the last tag: `feat` produces a minor release, `fix` or `perf` a patch release, and a
 breaking change a minor release while on `0.x`. It runs `just check`, `just coverage`, and
-`just build`, then shows the version, affected files, push destination, and publication steps.
+`just build`, skipping any the pre-push hook already passed on the same tree in the last four hours
+(the hook runs all three through `curtains run`), then shows the version, affected files, push
+destination, and publication steps.
 Enter `y` to confirm, enter a different version or bump and then confirm, or press Enter to cancel.
 Release edits begin only after confirmation.
 
