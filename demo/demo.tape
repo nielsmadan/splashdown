@@ -1,9 +1,9 @@
 # splashdown demo — render with `just demo` (needs `vhs` + `splash` on PATH).
-# `just demo` also runs docs/annotate_demo.py afterwards to overlay captions +
+# `just demo` also runs demo/annotate.py afterwards to overlay captions +
 # arrows on the pauses defined by the long `Sleep`s below. Two git worktrees of
 # one project get their own non-colliding, auto-allocated dev ports, with no
 # flags: `splash init` detects the stack on its own. Runs in a throwaway temp
-# project with an isolated registry (docs/demo-setup.sh), so your real state is
+# project with an isolated registry (demo/setup.sh), so your real state is
 # untouched.
 
 Output docs/user/assets/demo.gif
@@ -21,7 +21,7 @@ Set CursorBlink false
 
 # --- setup (off camera): isolated registry + a throwaway node project ---
 Hide
-Type "source docs/demo-setup.sh"
+Type "source demo/setup.sh"
 Enter
 Sleep 2s
 Show

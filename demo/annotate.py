@@ -1,10 +1,10 @@
-"""Overlay captions + arrows on docs/demo.gif.
+"""Overlay captions + arrows on docs/user/assets/demo.gif.
 
 Run via `just demo` (which renders the GIF with VHS first). Standalone:
-    uv run --with pillow --with numpy python docs/annotate_demo.py
+    uv run --with pillow --with numpy python demo/annotate.py
 
 VHS can't annotate, so this post-processes the rendered GIF. It auto-detects the
-long `Sleep` "hold" beats in docs/demo.tape (runs of near-identical frames) and
+long `Sleep` "hold" beats in demo/demo.tape (runs of near-identical frames) and
 phases each one: a bit of bare output, then a caption pill, then an amber
 highlight + arrow pointing at the PORT= line that beat is about. The BEATS
 coordinates below are tied to the current tape layout (FontSize 20, Width 1100,

@@ -24,6 +24,15 @@ grant does not downgrade existing bootstrap trust. Revocation atomically writes 
 instead of deleting state, so removing `[bootstrap]` cannot turn an explicit untrust into missing
 state with ambiguous meaning.
 
+`[bootstrap]` reuses the `[setup.*]` command table (`_validate_command_table`, `recipe.py`) but
+not its model. A setup is a named action the user runs with `splash sync --setup`; bootstrap can
+run automatically after clone-local authorization, so only bootstrap is gated on trust and
+completion state.
+
+`splash trust` prints each bootstrap command as an ASCII-escaped JSON string
+(`_print_trust_preamble`, `commands.py`), so control characters and non-ASCII look-alikes in a
+recipe cannot disguise what the user is approving.
+
 Trust is deliberately not bound to the text of `[bootstrap]`: an unchanged command can invoke
 arbitrarily changed branch code. The CLI warning describes the real boundary—every future ref in
 that clone—not a weaker command digest.

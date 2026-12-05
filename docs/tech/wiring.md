@@ -1,8 +1,9 @@
 # Framework wiring engine (`wiring.py` + `doctor.py`)
 
 > Tech doc for `src/splashdown/wiring.py` and `src/splashdown/doctor.py` — the `splash doctor` framework-wiring
-> engine. HOW the code works (internals). For the user-facing model (what each
-> check does, why wiring matters), see [`docs/features/framework-wiring.md`](../features/framework-wiring.md).
+> engine. HOW the code works (internals). The published behavior description, including the
+> per-check table, is the user guide `docs/user/framework-wiring.md`; update it with any check,
+> state, or exit-code change.
 
 ## Table of contents
 
@@ -116,6 +117,15 @@ lazily, not from another module after import), because Profiles read the populat
 list. Web, server, and Compose checks are built by `profiles_web.py`,
 `profiles_server.py`, and `profiles_compose.py` rather than going through the RN registry.
 
+Port-consuming Profiles select their port through `managed_ports` (`profile_core.py`). When that
+yields no port, or several the Profile cannot disambiguate, it returns `resource_scope_check`,
+which is `skipped` with no port and `incomplete` with several, so a port is never chosen by order
+or name similarity. Vite is the exception for several ports: `_vite_checks` follows the one that
+reaches `server.port`. A
+Profile whose `wiring_checks` returns an empty list (Expo, Flutter, environment-only web and
+server Profiles) gets an explicit `app-coverage` skipped outcome from `doctor.py`, never a
+silent pass.
+
 ### `run_doctor`: resolve → run loop
 
 `run_doctor(cwd, fix=False)` returns the shared `CommandResult`; `cmd_doctor` emits it through
@@ -159,8 +169,7 @@ shared envelope with every outcome and summary, including partial results and ch
 Init uses `_apply_init_wiring_checks` to run the same Profile-owned safe autofixes per app.
 `_apply_init_wiring_check` detects, fixes, then detects again: a fix that did not resolve the
 problem prints `✗` with the check's manual instructions rather than passing silently, and the
-files whose bytes changed are appended to `InitReport.changed` (see
-`docs/features/framework-wiring.md`).
+files whose bytes changed are appended to `InitReport.changed`.
 
 Advisory warnings do not count against doctor's exit code. Required inactive integrations are
 problems, while failed applicable probes remain incomplete. Status retains its separate readiness
@@ -423,6 +432,10 @@ hand-authored files:
   profiles, profile-specific overrides), so the check stays `autofix=None` and only
   tells the user what to change. Guessing a rewrite there risks breaking a build
   config; flagging it does not.
+- **Report-only Compose inspection.** Compose files have the same problem as Spring config, plus
+  anchors, includes, and interpolation. `compose-hardcoded-ports` sets `autofix=None` and reports
+  fixed ports, container names, and bind sources as advisory findings; intentional sharing is
+  valid, so a rewrite would also have to guess intent.
 - **Sentinel-wrapped idempotency.** Marking the tool's `ios/.xcode.env` block with a
   begin/end sentinel pair lets `--fix` find-and-replace its own block instead of
   re-appending, makes re-runs safe, and draws a clear line between tool-managed and
@@ -430,8 +443,6 @@ hand-authored files:
 
 ## Related
 
-- [`docs/features/framework-wiring.md`](../features/framework-wiring.md) — user-facing model
-  for `splash doctor` and each check (the authoritative behavior spec).
 - [`docs/tech/scanning-and-extension.md`](./scanning-and-extension.md) — how
   Profiles are detected and registered, and how `Profile.wiring_checks` ties a
   framework to its check list (the registry side of this engine).

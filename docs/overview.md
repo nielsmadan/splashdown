@@ -12,6 +12,9 @@ Map of the `docs/` tree. `README.md` (repo root) is the authoritative user-facin
   for *what* each feature does (a terse behavior reference) and [`tech/`](tech/overview.md) for
   *how* it's implemented. Concise and symbol-first, without brittle numeric source anchors.
 
+Open work (backlog, review findings) is tracked as tasks in the `splashdown` cadet project, not in
+these docs.
+
 ## Sections
 - [user/](user/index.md): how-to guides for people using the tool (e.g. monorepo setup).
   README links here. Human-format; agents don't load these by default.

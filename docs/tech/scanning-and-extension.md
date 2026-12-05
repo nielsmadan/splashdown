@@ -564,7 +564,7 @@ out of a filesystem accident, so `--env-file` replaced it.
 - `docs/features/init-and-onboarding.md` — user-facing model for `splash init` and what gets
   written.
 - `docs/tech/wiring.md` — the doctor / `WiringCheck` internals that `wiring_checks()`
-  feeds (see also `docs/features/framework-wiring.md` for the user-facing wiring behavior).
+  feeds.
 - [`0003: Separate inferred frameworks from explicit intent`](../decisions/0003-separate-inferred-frameworks-from-explicit-intent.md)
   — why framework coverage comes from scanner-selected Profiles, with Electron layered on top as a
   secondary capability rather than competing for detection precedence.

@@ -1,4 +1,4 @@
-# Fixture for docs/demo.tape (sourced off-camera by VHS).
+# Fixture for demo/demo.tape (sourced off-camera by VHS).
 # A throwaway single node-backend project in a temp dir, with an isolated
 # registry + pre-trusted mise, so the demo is deterministic and never touches
 # your real state.
