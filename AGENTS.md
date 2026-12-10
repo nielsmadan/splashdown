@@ -10,10 +10,11 @@ user-facing description of the behavior, TOML schema, and CLI surface.
 
 ## Commands
 
-Tasks run through `just`; CI runs `just check`.
+Tasks run through `just`; CI runs `just check-static` and `just coverage`.
 
 ```sh
 just check          # ruff + format check + import cycles + mypy + pytest
+just check-static   # the same checks without pytest
 just test           # pytest -q
 just lint           # ruff check
 just format         # ruff format (writes)
@@ -40,9 +41,10 @@ install verification in a clean virtual environment as documented in
 
 Coverage uses the `fail_under = 80` value in `pyproject.toml` and is enforced by `just coverage`,
 which CI, the release workflow and the pre-push hook all run. `just check` intentionally stays fast
-and does not collect coverage. The pre-push hook runs `just check`, `just coverage` and `just build`
-through `curtains run`, so pushing needs `curtains` on `PATH` and lets `just release` skip checks
-the push already passed.
+and does not collect coverage. Automation that runs `just coverage` pairs it with `just
+check-static` so the suite runs once. The pre-push hook runs `just check-static`, `just coverage`
+and `just build` through `curtains run`, so pushing needs `curtains` on `PATH` and lets `just
+release` skip checks the push already passed.
 
 This repository's hooks are defined in `lefthook.yml` and installed with `just setup`. It does not
 dogfood Splashdown provisioning: there is no repository `splashdown.toml` or managed

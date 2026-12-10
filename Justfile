@@ -71,12 +71,15 @@ format:
 typecheck:
     @uv run mypy
 
-# Run everything CI runs: lint, format check, type check, tests.
-check:
+# Lint, format check, import cycles and type check, without the test suite.
+check-static:
     @uv run ruff check
     @uv run ruff format --check
     @uv run pylint src/splashdown
     @uv run mypy
+
+# check-static plus the test suite.
+check: check-static
     @uv run pytest tests/ scripts/ -q
 
 # Build sdist, then the wheel from that sdist, into ./dist

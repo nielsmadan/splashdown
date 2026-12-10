@@ -83,7 +83,7 @@ jobs:
           just-version: "1.58.0"
 
       - run: uv sync --frozen
-      - run: just --justfile ../Justfile --working-directory . check
+      - run: just --justfile ../Justfile --working-directory . check-static
       - run: just --justfile ../Justfile --working-directory . coverage
       - name: Build and verify isolated wheel and sdist installs
         run: just --justfile ../Justfile --working-directory . check-dist

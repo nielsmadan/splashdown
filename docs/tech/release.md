@@ -11,7 +11,7 @@ Releases use [curtains](https://github.com/nielsmadan/curtaincall) 2.4 or later;
 with `brew install nielsmadan/tap/curtaincall`. `just release` forwards its arguments to curtains,
 which reads the policy in `scripts/release.json`. It proposes a version from the conventional
 commits since the last tag: `feat` produces a minor release, `fix` or `perf` a patch release, and a
-breaking change a minor release while on `0.x`. It runs `just check`, `just coverage`, and
+breaking change a minor release while on `0.x`. It runs `just check-static`, `just coverage`, and
 `just build`, skipping any the pre-push hook already passed on the same tree in the last four hours
 (the hook runs all three through `curtains run`), then shows the version, affected files, push
 destination, and publication steps.
@@ -59,11 +59,11 @@ published tag or asset.
 The workflow has two jobs, and each installs `curtains` with the `nielsmadan/curtaincall` action,
 whose pinned version is the `curtains` version it runs. `verify` runs `curtains ci validate-tag` to
 check that the tag is annotated, identifies the pushed commit, and is contained in `origin/main`;
-checks out the exact tagged source; runs the full quality gate with `just check` and `just coverage`
-(Ruff, Pylint import cycles, mypy, pytest with branch coverage); runs `just check-dist`, which builds
-the sdist and then the wheel from that sdist and installs both into isolated virtual environments to
-check `splash --version` in each; runs `just check-homebrew-resources` to verify the locked
-Homebrew resources and generated formula; and saves a release bundle (artifacts, source
+checks out the exact tagged source; runs the full quality gate with `just check-static` and `just
+coverage` (Ruff, Pylint import cycles, mypy, pytest with branch coverage); runs `just check-dist`,
+which builds the sdist and then the wheel from that sdist and installs both into isolated virtual
+environments to check `splash --version` in each; runs `just check-homebrew-resources` to verify the
+locked Homebrew resources and generated formula; and saves a release bundle (artifacts, source
 checksum, formula, and release notes: the version's `CHANGELOG.md` entry as tagged, from `curtains
 ci notes`, plus a compare link) as a workflow artifact. `publish` revalidates the tag against the
 verified commit, creates or reconciles the GitHub release with `curtains ci publish`, and validates
@@ -73,9 +73,9 @@ derives prerelease status from the classifiers.
 
 The tag workflow calls those recipes from its own checkout against the tagged source
 (`just --justfile ../Justfile --working-directory . <recipe>`), so a retry for an older tag runs
-`main`'s recipes, `scripts/homebrew_resources.py` and formula template. CI runs `just check` and
-`just coverage` on every push, and `just check-dist` and `just check-homebrew-resources` on every push
-to `main`, so a release finds the same checks already passing. The recipes write only to ignored
+`main`'s recipes, `scripts/homebrew_resources.py` and formula template. CI runs `just check-static`
+and `just coverage` on every push, and `just check-dist` and `just check-homebrew-resources` on every
+push to `main`, so a release finds the same checks already passing. The recipes write only to ignored
 paths: `dist/`, `.cache/` (the Homebrew output in `.cache/release/bundle/`), `htmlcov/` and
 `coverage.xml`.
 

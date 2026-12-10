@@ -29,8 +29,8 @@ jobs:
         with:
           just-version: "1.58.0"
 
-      - name: Check
-        run: just check
+      - name: Static checks
+        run: just check-static
 
       - name: Test with the coverage gate
         run: just coverage

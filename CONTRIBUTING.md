@@ -13,7 +13,8 @@ just doctor                # verify tools and hook installation
 just check                 # ruff + import cycles + format-check + mypy + tests
 ```
 
-`just check` is exactly what CI runs. Keep it green before opening a pull request.
+`just check` covers what CI runs, apart from the coverage threshold that `just coverage` enforces.
+Keep both green before opening a pull request.
 
 ## Real first-use canary
 

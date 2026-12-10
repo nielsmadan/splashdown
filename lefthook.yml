@@ -11,8 +11,8 @@ pre-commit:
 pre-push:
   piped: true
   commands:
-    check:
-      run: curtains run -- just check
+    check-static:
+      run: curtains run -- just check-static
       priority: 1
     coverage:
       run: curtains run -- just coverage
