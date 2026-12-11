@@ -4,6 +4,10 @@ All notable user-facing changes to splashdown. While the project is on `0.x` it 
 [Semantic Versioning](https://semver.org) loosely: breaking changes may land in a minor
 release and are called out under **Breaking changes**.
 
+`curtains` writes each release's section from its commit messages when the release is cut.
+Don't edit this file by hand or add an `Unreleased` section; `curtains` refuses to release while
+one is present.
+
 ## [0.18.0] - 2026-11-21
 
 ### Features
