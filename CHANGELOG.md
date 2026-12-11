@@ -8,6 +8,13 @@ release and are called out under **Breaking changes**.
 Don't edit this file by hand or add an `Unreleased` section; `curtains` refuses to release while
 one is present.
 
+## 0.18.1 - 2026-12-11
+
+### Fixes
+
+- Isolate release tests from the checkout
+- Include uv.lock in the sdist
+
 ## [0.18.0] - 2026-11-21
 
 ### Features
