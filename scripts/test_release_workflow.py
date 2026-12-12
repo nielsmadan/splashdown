@@ -1,5 +1,4 @@
 import importlib.util
-import json
 import os
 import subprocess
 import sys
@@ -14,22 +13,10 @@ release_workflow = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release_workflow)
 
 
-@pytest.mark.parametrize(
-    ("classifiers", "prerelease"),
-    [
-        (["Development Status :: 2 - Pre-Alpha"], True),
-        (["Development Status :: 3 - Alpha"], True),
-        (["Development Status :: 4 - Beta"], True),
-        (["Development Status :: 5 - Production/Stable"], False),
-        ([], False),
-    ],
-)
-def test_project_metadata_cli_reports_version_and_release_status(
-    tmp_path: Path, classifiers: list[str], prerelease: bool
-) -> None:
+def test_project_metadata_cli_reports_the_version(tmp_path: Path) -> None:
     project = tmp_path / "pyproject.toml"
     project.write_text(
-        f'[project]\nversion = "0.9.0"\nclassifiers = {json.dumps(classifiers)}\n',
+        '[project]\nversion = "0.9.0"\nclassifiers = ["Development Status :: 3 - Alpha"]\n',
         encoding="utf-8",
     )
     completed = subprocess.run(
@@ -39,7 +26,7 @@ def test_project_metadata_cli_reports_version_and_release_status(
         check=False,
     )
     assert completed.returncode == 0, completed.stderr
-    assert completed.stdout == f"version=0.9.0\nprerelease={str(prerelease).lower()}\n"
+    assert completed.stdout == "version=0.9.0\n"
 
 
 @pytest.mark.parametrize(

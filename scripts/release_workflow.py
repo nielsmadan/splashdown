@@ -19,7 +19,7 @@ def version(tag: str) -> tuple[int, int, int] | None:
     return int(major), int(minor), int(patch)
 
 
-def project_metadata(tag: str, path: Path) -> tuple[str, bool]:
+def project_metadata(tag: str, path: Path) -> str:
     if version(tag) is None:
         raise WorkflowError(f"Invalid release tag: {tag!r}")
     project = tomllib.loads(path.read_text(encoding="utf-8"))["project"]
@@ -29,15 +29,7 @@ def project_metadata(tag: str, path: Path) -> tuple[str, bool]:
             f"Tag version {expected_version!r} does not match project version "
             f"{project['version']!r}."
         )
-    prerelease = any(
-        classifier in project.get("classifiers", [])
-        for classifier in (
-            "Development Status :: 2 - Pre-Alpha",
-            "Development Status :: 3 - Alpha",
-            "Development Status :: 4 - Beta",
-        )
-    )
-    return expected_version, prerelease
+    return expected_version
 
 
 def main() -> None:
@@ -47,9 +39,7 @@ def main() -> None:
     metadata.add_argument("tag")
     metadata.add_argument("project", type=Path)
     args = parser.parse_args()
-    project_version, prerelease = project_metadata(args.tag, args.project)
-    print(f"version={project_version}")
-    print(f"prerelease={str(prerelease).lower()}")
+    print(f"version={project_metadata(args.tag, args.project)}")
 
 
 if __name__ == "__main__":

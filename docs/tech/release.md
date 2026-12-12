@@ -67,9 +67,8 @@ locked Homebrew resources and generated formula; and saves a release bundle (art
 checksum, formula, and release notes: the version's `CHANGELOG.md` entry as tagged, from `curtains
 ci notes`, plus a compare link) as a workflow artifact. `publish` revalidates the tag against the
 verified commit, creates or reconciles the GitHub release with `curtains ci publish`, and validates
-and pushes the bundled Homebrew formula. Prereleases are published with `--prerelease` and
-`--not-latest`. `scripts/release_workflow.py` only checks the tag against the project version and
-derives prerelease status from the classifiers.
+and pushes the bundled Homebrew formula. Every release is published as a full release and becomes
+the latest. `scripts/release_workflow.py` only checks the tag against the project version.
 
 The tag workflow calls those recipes from its own checkout against the tagged source
 (`just --justfile ../Justfile --working-directory . <recipe>`), so a retry for an older tag runs

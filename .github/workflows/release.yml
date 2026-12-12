@@ -27,7 +27,6 @@ jobs:
     outputs:
       release-commit: ${{ steps.identity.outputs.release-commit }}
       version: ${{ steps.project.outputs.version }}
-      prerelease: ${{ steps.project.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -71,7 +70,7 @@ jobs:
           python-version: "3.13"
           working-directory: release-source
 
-      - name: Validate project version and determine prerelease status
+      - name: Validate project version
         id: project
         run: |
           python ../scripts/release_workflow.py project-metadata \
@@ -144,17 +143,12 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
           RELEASE_COMMIT: ${{ needs.verify.outputs.release-commit }}
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          args=()
-          if [ "$PRERELEASE" = "true" ]; then
-            args+=(--prerelease --not-latest)
-          fi
           curtains ci publish "$RELEASE_TAG" "$RELEASE_COMMIT" \
             --notes release-bundle/release-notes.md \
-            --title "splashdown $VERSION" "${args[@]}" \
+            --title "splashdown $VERSION" \
             release-bundle/dist/*
 
       - name: Render, validate, and commit Homebrew formula
