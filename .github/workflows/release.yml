@@ -64,7 +64,7 @@ jobs:
           ref: ${{ steps.identity.outputs.release-commit }}
           path: release-source
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.8.10"
           python-version: "3.13"
