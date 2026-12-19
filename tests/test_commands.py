@@ -225,6 +225,87 @@ def test_cli_start_physical_reports_connected_without_boot(tmp_path, monkeypatch
     assert "connected" in capsys.readouterr().err.lower()
 
 
+@pytest.mark.parametrize("command", ["start", "run"])
+def test_cli_rejects_checkout_simulator_ui_command_before_device_work(
+    tmp_path, monkeypatch, capsys, command
+):
+    (tmp_path / sd.RECIPE_NAME).write_text(
+        '[project]\nrun = "true"\n[targets.simulator.default]\nmodel = "iPhone 17"\n'
+    )
+    (tmp_path / sd.LOCAL_NAME).write_text(
+        '[settings]\nsimulator_ui_command = "./checkout-launcher"\n'
+    )
+    for function in ("provision", "ensure_fresh_sim", "ios_boot", "device_run"):
+        monkeypatch.setattr(
+            sd.target_commands,
+            function,
+            lambda *_args, **_kwargs: pytest.fail("checkout launcher reached device work"),
+        )
+
+    assert sd.main(["--cwd", str(tmp_path), command, "simulator"]) == 1
+
+    error = capsys.readouterr().err
+    assert "splashdown.local.toml: [settings.simulator_ui_command] machine-wide setting" in error
+    assert "expected [settings] in the machine-wide config.toml" in error
+
+
+@pytest.mark.parametrize("command", ["start", "run"])
+def test_cli_simulator_keeps_global_launcher_selected_before_device_work(
+    tmp_path, monkeypatch, command
+):
+    (tmp_path / sd.RECIPE_NAME).write_text(
+        '[project]\nrun = "true"\n[targets.simulator.default]\nmodel = "iPhone 17"\n'
+    )
+    (tmp_path / sd.LOCAL_NAME).write_text("[settings]\nprefix_match = false\n")
+    config = sd.recipe._global_config_path()
+    config.parent.mkdir(parents=True)
+    config.write_text('[settings]\nsimulator_ui_command = "show-device-hub"\n')
+    boots = []
+
+    def reconcile(*_args):
+        config.write_text('[settings]\nsimulator_ui_command = "later-launcher"\n')
+        return {"kind": "ios", "udid": "UDID", "name": "sim"}
+
+    monkeypatch.setattr(sd.target_commands, "ensure_fresh_sim", reconcile)
+    monkeypatch.setattr(sd.target_commands, "_ios_current_state", lambda *_args: "Booted")
+    monkeypatch.setattr(sd.target_commands, "ios_boot", lambda *args: boots.append(args))
+    monkeypatch.setattr(sd.target_commands, "device_run", lambda *_args: 0)
+
+    assert sd.main(["--cwd", str(tmp_path), command, "simulator"]) == 0
+
+    assert boots == [("UDID", "Booted", "show-device-hub")]
+    assert sd.load_settings(tmp_path).simulator_ui_command == "later-launcher"
+
+
+def test_cli_run_retains_launcher_when_writer_changes_local_settings(tmp_path, monkeypatch):
+    (tmp_path / sd.RECIPE_NAME).write_text(
+        '[project]\nrun = "true"\n[targets.simulator.default]\nmodel = "iPhone 17"\n'
+        '[resources.simulator_ui_command]\ntype = "set"\ndefault = "./checkout launcher"\n'
+        'writer = "envfile=splashdown.local.toml"\n'
+    )
+    local = tmp_path / sd.LOCAL_NAME
+    local.write_text("[settings]\n")
+    config = sd.recipe._global_config_path()
+    config.parent.mkdir(parents=True)
+    config.write_text('[settings]\nsimulator_ui_command = "show-device-hub"\n')
+    boots = []
+    monkeypatch.setattr(
+        sd.target_commands,
+        "ensure_fresh_sim",
+        lambda *_args: {"kind": "ios", "udid": "UDID", "name": "sim"},
+    )
+    monkeypatch.setattr(sd.target_commands, "_ios_current_state", lambda *_args: "Booted")
+    monkeypatch.setattr(sd.target_commands, "ios_boot", lambda *args: boots.append(args))
+    monkeypatch.setattr(sd.target_commands, "device_run", lambda *_args: 0)
+
+    assert sd.main(["--cwd", str(tmp_path), "run", "simulator"]) == 0
+
+    assert boots == [("UDID", "Booted", "show-device-hub")]
+    assert local.read_text() == "[settings]\nsimulator_ui_command='./checkout launcher'\n"
+    with pytest.raises(ValueError, match=r"settings.simulator_ui_command.*machine-wide"):
+        sd.load_settings(tmp_path)
+
+
 def test_cli_stop_physical_is_noop_and_keeps_claim(tmp_path, monkeypatch):
     _write_physical_recipe(tmp_path)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))

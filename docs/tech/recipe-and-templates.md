@@ -112,7 +112,7 @@ win a global name collision, so a machine-wide config cannot break a project.
 `resolve_variant` (`recipe.py`) picks one variant out of a *single type's*
 catalog by these rules, in order: explicit name wins → else the variant literally
 named `default` → else the sole variant if exactly one exists → else error. When
-its `prefix_match` arg is set (the CLI passes `load_settings(cwd).prefix_match`),
+its `prefix_match` arg is set (the CLI passes the resolved setting),
 an explicit arg that isn't an exact key expands to a unique-prefix match; 2+
 matches raise an "ambiguous variant" error. It raises the dependency-neutral
 `DeviceError` from `errors.py`, so device commands get a consistent error class
@@ -120,17 +120,18 @@ without creating a `recipe → devices` import cycle.
 
 ### Settings (load_settings)
 
-`Settings` (`recipe.py`) is a small dataclass of behavior toggles —
-`prefix_match: bool = True` for now. `load_settings(cwd)` merges two `[settings]`
-tables, highest priority first: the checkout's `splashdown.local.toml`, then the
-machine-wide `~/.config/splashdown/config.toml`. The global path is recomputed from
+`Settings` (`recipe.py`) holds `prefix_match: bool = True` and
+`simulator_ui_command: str = ""`. `load_settings(cwd)` resolves `prefix_match` from
+the checkout's `splashdown.local.toml`, the machine-wide `~/.config/splashdown/config.toml`,
+then the built-in default, in that order. `simulator_ui_command` is machine-wide only.
+`LocalConfig` rejects that field and directs the caller to the machine-wide config.
+The global path is recomputed from
 `XDG_CONFIG_HOME` at call time (mirroring `Registry`) so tests can monkeypatch the
 env; both files are read with stdlib `tomllib`, keeping the provisioning read-path
 dependency-free. Loading settings constructs `LocalConfig`/`GlobalConfig`, so
 the *whole* document — not just `[settings]` — must be valid.
-`_parse_settings` validates against the `_SETTINGS_SCHEMA` whitelist; unknown
-keys and wrong value types raise. Add a new toggle by extending both
-`_SETTINGS_SCHEMA` and `Settings`.
+`_parse_settings` validates recognized keys and value types. New settings need a
+default, a type, and an allowed configuration scope.
 
 ### The template engine
 

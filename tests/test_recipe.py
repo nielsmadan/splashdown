@@ -177,7 +177,8 @@ def test_ios_boot_waits_for_simulator_readiness(monkeypatch):
         sd.devices.ios_boot("UDID-X", "Shutdown")
 
 
-def test_ios_booted_simulator_still_waits_for_readiness(monkeypatch):
+@pytest.mark.parametrize("state", ["Shutdown", "Booted"])
+def test_ios_boot_opens_device_hub_and_waits_for_readiness(monkeypatch, state):
     monkeypatch.setattr(sd.capabilities.sys, "platform", "darwin")
     commands = []
 
@@ -187,9 +188,76 @@ def test_ios_booted_simulator_still_waits_for_readiness(monkeypatch):
 
     monkeypatch.setattr(sd.devices.subprocess, "run", fake_run)
 
+    sd.devices.ios_boot("UDID-X", state)
+
+    expected = [["xcrun", "simctl", "boot", "UDID-X"]] if state == "Shutdown" else []
+    assert commands == [
+        *expected,
+        ["open", "-b", "com.apple.dt.Devices"],
+        ["xcrun", "simctl", "bootstatus", "UDID-X", "-b"],
+    ]
+
+
+@pytest.mark.parametrize("state", ["Shutdown", "Booted"])
+def test_ios_boot_uses_legacy_simulator_when_device_hub_is_unavailable(monkeypatch, state):
+    monkeypatch.setattr(sd.capabilities.sys, "platform", "darwin")
+    commands = []
+
+    def fake_run(cmd, **_kwargs):
+        commands.append(cmd)
+        if cmd == ["open", "-b", "com.apple.dt.Devices"]:
+            return subprocess.CompletedProcess(
+                cmd, 1, stdout="", stderr="LSCopyApplicationURLsForBundleIdentifier() failed"
+            )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(sd.devices.subprocess, "run", fake_run)
+    sd.devices.ios_boot("UDID-X", state)
+
+    expected = [["xcrun", "simctl", "boot", "UDID-X"]] if state == "Shutdown" else []
+    assert commands == [
+        *expected,
+        ["open", "-b", "com.apple.dt.Devices"],
+        ["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", "UDID-X"],
+        ["xcrun", "simctl", "bootstatus", "UDID-X", "-b"],
+    ]
+
+
+def test_ios_boot_uses_custom_simulator_ui_command(monkeypatch):
+    monkeypatch.setattr(sd.capabilities.sys, "platform", "darwin")
+    commands = []
+
+    def fake_run(cmd, **_kwargs):
+        commands.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(sd.devices.subprocess, "run", fake_run)
+    sd.devices.ios_boot("UDID-X", "Booted", "/path with spaces/show-device-hub")
+
+    assert commands == [
+        ["/path with spaces/show-device-hub"],
+        ["xcrun", "simctl", "bootstatus", "UDID-X", "-b"],
+    ]
+
+
+def test_ios_boot_warns_if_device_hub_cannot_open(monkeypatch, capsys):
+    monkeypatch.setattr(sd.capabilities.sys, "platform", "darwin")
+    commands = []
+
+    def fake_run(cmd, **_kwargs):
+        commands.append(cmd)
+        if cmd == ["open", "-b", "com.apple.dt.Devices"]:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="error -54")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(sd.devices.subprocess, "run", fake_run)
     sd.devices.ios_boot("UDID-X", "Booted")
 
-    assert commands == [["xcrun", "simctl", "bootstatus", "UDID-X", "-b"]]
+    assert commands == [
+        ["open", "-b", "com.apple.dt.Devices"],
+        ["xcrun", "simctl", "bootstatus", "UDID-X", "-b"],
+    ]
+    assert "warning: could not open simulator UI: error -54" in capsys.readouterr().err
 
 
 def test_recipe_loads(tmp_path):
@@ -910,11 +978,28 @@ def test_load_settings_defaults_on(tmp_path, monkeypatch):
 def test_load_settings_global_override(tmp_path, monkeypatch):
     cfg = tmp_path / "cfg" / "splashdown"
     cfg.mkdir(parents=True)
-    (cfg / "config.toml").write_text("[settings]\nprefix_match = false\n")
+    (cfg / "config.toml").write_text(
+        '[settings]\nprefix_match = false\nsimulator_ui_command = "show-device-hub"\n'
+    )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     co = tmp_path / "co"
     co.mkdir()
-    assert sd.load_settings(co).prefix_match is False
+    settings = sd.load_settings(co)
+    assert settings.prefix_match is False
+    assert settings.simulator_ui_command == "show-device-hub"
+
+
+@pytest.mark.parametrize("filename", ["splashdown.local.toml", "config.toml"])
+def test_local_config_rejects_simulator_ui_command_regardless_of_filename(tmp_path, filename):
+    with pytest.raises(ValueError, match=r"settings.simulator_ui_command.*machine-wide"):
+        sd.LocalConfig.parse(
+            '[settings]\nsimulator_ui_command = "./checkout-launcher"\n', tmp_path / filename
+        )
+
+
+def test_global_config_rejects_non_string_simulator_ui_command(tmp_path):
+    with pytest.raises(ValueError, match=r"settings.simulator_ui_command.*expected str"):
+        sd.GlobalConfig.parse("[settings]\nsimulator_ui_command = true\n", tmp_path / "config.toml")
 
 
 def test_load_settings_local_overrides_global(tmp_path, monkeypatch):

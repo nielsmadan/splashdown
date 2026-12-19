@@ -973,13 +973,14 @@ LOCAL_SKELETON = """\
 
 class _TargetConfig:
     _source_name: ClassVar[str]
+    _machine_wide: ClassVar[bool] = False
 
     def __init__(self, data: dict[str, Any], path: Path):
         self.path = path
         source = _source(path, self._source_name)
         _reject_legacy_devices(data, source=source)
         _allowed_keys(data, _CONFIG_SECTIONS, source=source, path="document")
-        self.settings = _parse_settings(data, source=source)
+        self.settings = _parse_settings(data, source=source, machine_wide=self._machine_wide)
         self.targets: dict[str, dict[str, dict[str, Any]]] = _parse_targets_section(
             data,
             source=source,
@@ -1041,6 +1042,7 @@ class GlobalConfig(_TargetConfig):
     [settings] table in the same file is read separately by load_settings)."""
 
     _source_name = GLOBAL_CONFIG_NAME
+    _machine_wide = True
 
 
 def _global_config_path() -> Path:
@@ -1052,28 +1054,42 @@ def _global_config_path() -> Path:
 
 @dataclass
 class Settings:
-    """Resolved splashdown settings. Precedence (highest first): per-checkout
-    `[settings]` in splashdown.local.toml, then the global config, then defaults."""
+    """Resolved settings, with the simulator UI command restricted to machine-wide config."""
 
     prefix_match: bool = True
+    simulator_ui_command: str = ""
 
 
-_SETTINGS_SCHEMA: dict[str, type] = {"prefix_match": bool}
+_SETTINGS_SCHEMA: dict[str, type] = {"prefix_match": bool, "simulator_ui_command": str}
 
 
-def _parse_settings(data: dict[str, Any], source: str) -> dict[str, Any]:
+def _parse_settings(
+    data: dict[str, Any], source: str, *, machine_wide: bool = False
+) -> dict[str, Any]:
     """Read and strictly validate a `[settings]` table. Unknown keys and wrong
     value types are errors (a silently-ignored typo'd toggle is worse than loud)."""
     raw = _table(data.get("settings", {}), source=source, path="settings")
+    schema = {
+        key: value
+        for key, value in _SETTINGS_SCHEMA.items()
+        if machine_wide or key != "simulator_ui_command"
+    }
     parsed: dict[str, Any] = {}
     for key, value in raw.items():
-        expected = _SETTINGS_SCHEMA.get(key)
+        if key == "simulator_ui_command" and not machine_wide:
+            _schema_error(
+                source,
+                f"settings.{key}",
+                problem="machine-wide setting",
+                expected=f"[settings] in the machine-wide {GLOBAL_CONFIG_NAME}",
+            )
+        expected = schema.get(key)
         if expected is None:
             _schema_error(
                 source,
                 "settings",
                 problem=f"unknown field `{key}`",
-                expected="only " + ", ".join(sorted(_SETTINGS_SCHEMA)),
+                expected="only " + ", ".join(sorted(schema)),
             )
         # bool is a subclass of int, so a plain isinstance check would let `1` pass
         # for a bool key and `true` pass for a (future) int key. The second clause

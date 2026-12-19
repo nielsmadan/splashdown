@@ -19,6 +19,10 @@ generated environment files before claiming or booting a device. It passes the r
 directly to the framework or custom launcher, overriding stale values inherited from the shell.
 You can run it immediately after changing the recipe without reloading your shell environment.
 
+For an iOS simulator, `splash start` and `splash run` open Xcode's Device Hub even if the simulator
+is already booted. If the Device Hub app cannot be found, Splashdown opens Simulator.
+See [Settings](settings.md) to supply a machine-wide custom simulator UI launcher.
+
 ## Platform support
 
 | Target | macOS | Linux |

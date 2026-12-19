@@ -86,7 +86,12 @@ On top of it:
   if present, otherwise `simctl create` and returns `(udid, "Shutdown")` — creation never boots.
 - `ios_boot` / `ios_shutdown` / `ios_destroy` wrap
   `boot`/`shutdown`/`delete`. Boot tolerates the benign "current state: Booted" race from a
-  concurrent boot, then blocks on `simctl bootstatus -b` before returning. Shutdown first
+  concurrent boot. On fresh boots and already-booted devices it invokes the machine-wide
+  `simulator_ui_command` without arguments when configured, otherwise `open -b com.apple.dt.Devices`.
+  Only a missing Device Hub bundle triggers the Simulator fallback with `--args -CurrentDeviceUDID`
+  and the selected sim's UDID. Boot then blocks on `simctl bootstatus -b` before returning.
+  `cmd_start` and `cmd_run` load settings before provisioning or device lifecycle changes and retain
+  that snapshot through boot. Shutdown first
   checks `_ios_current_state` to skip the noisy 405 simctl raises when the sim is already
   shut down.
 

@@ -183,6 +183,10 @@ splash target                         # list declared variants + which are boote
 splash stop simulator                 # shut the sim down (keeps it)
 ```
 
+Starting or running an iOS simulator opens Xcode's Device Hub, including when the simulator is
+already booted. If the Device Hub app cannot be found, Splashdown opens Simulator.
+A custom desktop launcher can be set with `simulator_ui_command` in the machine-wide settings.
+
 A lone exact variant name also selects its target type when that name is unique across the merged
 project, local, and global catalog, for example `splash run iphone17` for a global physical device.
 If two target types use the same variant name, include the type. Type names and enabled project type

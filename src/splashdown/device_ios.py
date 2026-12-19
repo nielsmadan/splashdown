@@ -197,7 +197,38 @@ def _ios_create_hint(model: str | None, ios_version: str | None, runtime: str) -
     )
 
 
-def ios_boot(udid: str, state: str) -> None:
+def _show_simulator_ui(udid: str, ui_command: str) -> None:
+    command = [ui_command] if ui_command else ["open", "-b", "com.apple.dt.Devices"]
+    with translate_tool_errors("ios", command[0], "check the simulator UI command"):
+        result = run_finite(
+            command,
+            operation="open simulator UI",
+            timeout=DISCOVERY_TIMEOUT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if (
+            not ui_command
+            and result.returncode != 0
+            and "LSCopyApplicationURLsForBundleIdentifier" in result.stderr
+        ):
+            result = run_finite(
+                ["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", udid],
+                operation="open Simulator",
+                timeout=DISCOVERY_TIMEOUT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+    if result.returncode != 0:
+        print(
+            f"warning: could not open simulator UI: {result.stderr.strip() or result.returncode}",
+            file=sys.stderr,
+        )
+
+
+def ios_boot(udid: str, state: str, ui_command: str = "") -> None:
     require_macos("simulator support")
     if state != "Booted":
         with translate_tool_errors("ios", "xcrun", "install Xcode command-line tools"):
@@ -214,13 +245,7 @@ def ios_boot(udid: str, state: str) -> None:
             raise DeviceError(
                 f"simctl boot failed for {udid}: {proc.stderr.strip() or proc.returncode}"
             )
-        with translate_tool_errors("ios", "open", "restore the macOS open command"):
-            run_finite(
-                ["open", "-a", "Simulator"],
-                operation="open Simulator",
-                timeout=DISCOVERY_TIMEOUT,
-                check=False,
-            )
+    _show_simulator_ui(udid, ui_command)
     with translate_tool_errors("ios", "xcrun", "install Xcode command-line tools"):
         ready = run_finite(
             ["xcrun", "simctl", "bootstatus", udid, "-b"],

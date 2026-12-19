@@ -131,12 +131,10 @@ with same-directory atomic replacement while preserving an existing mode.
 
 ## Settings
 
-Behavior toggles live in a `[settings]` table, resolved by `load_settings`
-(`src/splashdown/recipe.py`). Two sources, highest priority first: this checkout's
-`splashdown.local.toml`, then the machine-wide `~/.config/splashdown/config.toml`
-(honoring `$XDG_CONFIG_HOME`, resolved at call time so tests can monkeypatch it). A
-per-checkout value wins over the global one, which wins over the built-in default. Both
-files are read with stdlib `tomllib`, keeping the provisioning read-path dependency-free.
+Behavior settings live in a `[settings]` table, resolved by `load_settings`
+(`src/splashdown/recipe.py`). For `prefix_match`, this checkout's `splashdown.local.toml`
+wins over the machine-wide `~/.config/splashdown/config.toml` (honoring `$XDG_CONFIG_HOME`),
+which wins over the built-in default. `simulator_ui_command` is machine-wide only.
 
 ```toml
 # splashdown.local.toml (or ~/.config/splashdown/config.toml)
@@ -144,14 +142,15 @@ files are read with stdlib `tomllib`, keeping the provisioning read-path depende
 prefix_match = false   # default true
 ```
 
-| Setting | Default | Effect |
-|---|---|---|
-| `prefix_match` | `true` | `splash run`/`start`/`stop`/`destroy` accept unique-prefix `TYPE`/`VARIANT` args (see [device-targets](device-targets.md)). |
+| Setting | Default | Scope | Effect |
+|---|---|---|---|
+| `prefix_match` | `true` | Local or global | `splash run`/`start`/`stop`/`destroy` accept unique-prefix `TYPE`/`VARIANT` args (see [device-targets](device-targets.md)). |
+| `simulator_ui_command` | `""` | Global only | Custom executable to open the iOS simulator UI. The empty value selects the built-in Device Hub launcher. |
 
 Loading either auxiliary config validates the whole document, not just the selected setting:
 only `settings` and `targets` are legal top-level sections, and unknown fields or wrong value
-types raise. Recognized settings are whitelisted in `_SETTINGS_SCHEMA`; add new toggles there
-and to the `Settings` dataclass.
+types raise. `LocalConfig` rejects `simulator_ui_command` with a hint to set it in the
+machine-wide config.
 
 ## Gotchas
 

@@ -432,6 +432,7 @@ def _resolve_variant_for_cli(
 def cmd_run(cwd: Path, registry: Registry, dtype: str | None, variant_arg: str | None) -> int:
     abspath = str(cwd.resolve())
     with registry.operation_lock(abspath):
+        settings = load_settings(cwd)
         dtype = _infer_dtype(cwd, dtype, variant_arg)
         variant, spec, recipe = _resolve_variant_for_cli(cwd, dtype, variant_arg)
         kind = _PLATFORM_OF_DTYPE.get(dtype) or spec.get("platform")
@@ -455,7 +456,11 @@ def cmd_run(cwd: Path, registry: Registry, dtype: str | None, variant_arg: str |
             revalidate_physical_target(target, destination)
         if destination.owned:
             if isinstance(destination, IOSDestination):
-                ios_boot(destination.identifier, _ios_current_state(destination.identifier))
+                ios_boot(
+                    destination.identifier,
+                    _ios_current_state(destination.identifier),
+                    settings.simulator_ui_command,
+                )
             elif isinstance(destination, AndroidDestination):
                 destination = replace(
                     destination,
@@ -467,6 +472,7 @@ def cmd_run(cwd: Path, registry: Registry, dtype: str | None, variant_arg: str |
 def cmd_start(cwd: Path, registry: Registry, dtype: str | None, variant_arg: str | None) -> int:
     abspath = str(cwd.resolve())
     with registry.operation_lock(abspath):
+        settings = load_settings(cwd)
         dtype = _infer_dtype(cwd, dtype, variant_arg)
         variant, spec, _recipe = _resolve_variant_for_cli(cwd, dtype, variant_arg)
         destination = as_launch_destination(ensure_fresh_sim(registry, cwd, dtype, variant, spec))
@@ -474,7 +480,11 @@ def cmd_start(cwd: Path, registry: Registry, dtype: str | None, variant_arg: str
             print(f"{dtype}.{variant} connected ({destination.name})", file=sys.stderr)
             return 0
         if isinstance(destination, IOSDestination):
-            ios_boot(destination.identifier, _ios_current_state(destination.identifier))
+            ios_boot(
+                destination.identifier,
+                _ios_current_state(destination.identifier),
+                settings.simulator_ui_command,
+            )
         elif isinstance(destination, AndroidDestination):
             destination = replace(
                 destination,
