@@ -1,0 +1,5 @@
+/.github/CODEOWNERS @nielsmadan
+/.github/workflows/ @nielsmadan
+/docs/user/ @nielsmadan
+/docs/overrides/ @nielsmadan
+/mkdocs.yml @nielsmadan
