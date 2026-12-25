@@ -23,8 +23,10 @@ pre-push:
     docs:
       # Only when docs actually changed; strict fails the push on broken links/nav.
       glob:
-        - "docs/user/**/*"
+        - "docs/user/**"
+        - "docs/overrides/**"
         - "mkdocs.yml"
+        - ".github/workflows/docs.yml"
         - "README.md"
       run: uv run --group docs zensical build -f mkdocs.yml --strict
       priority: 4
