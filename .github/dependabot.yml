@@ -13,6 +13,10 @@ updates:
       default-days: 7
     assignees:
       - 'nielsmadan'
+    ignore:
+      # pyflyrail pins tomlkit==0.15.1; remove this once a release allows newer versions
+      - dependency-name: 'tomlkit'
+        versions: ['>0.15.1']
     groups:
       non-breaking:
         patterns:
