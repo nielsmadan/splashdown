@@ -159,7 +159,9 @@ Cross-cutting rationale lives in [docs/decisions/](docs/decisions/overview.md). 
 append-only; supersede them with a new record rather than rewriting their history.
 
 The user and builder audiences stay separate. The public site publishes only `docs/user/` via
-`mkdocs.yml`; some user/builder duplication is intentional, but duplicate builder explanations
+`mkdocs.yml` from the latest successful release tag. See
+[release maintenance](docs/tech/release.md#documentation) for publication. Some user/builder
+duplication is intentional, but duplicate builder explanations
 should have one canonical owner and links elsewhere. User prose in `README.md` and `docs/user/`
 avoids em dashes and semicolons; builder docs retain their existing style.
 

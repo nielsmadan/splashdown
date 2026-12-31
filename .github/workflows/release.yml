@@ -56,6 +56,20 @@ jobs:
           echo "RELEASE_COMMIT=$RELEASE_COMMIT" >> "$GITHUB_ENV"
           echo "release-commit=$RELEASE_COMMIT" >> "$GITHUB_OUTPUT"
 
+      - name: Record the verified release identity for Docs
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/docs-release"
+          printf '%s\n' "$RELEASE_TAG" > "$RUNNER_TEMP/docs-release/tag"
+          printf '%s\n' "$RELEASE_COMMIT" > "$RUNNER_TEMP/docs-release/commit"
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: docs-release
+          path: ${{ runner.temp }}/docs-release
+          if-no-files-found: error
+          overwrite: true
+
       - name: Check out the exact release source
         uses: actions/checkout@v7.0.1
         with:
