@@ -54,6 +54,15 @@ retry by running the `Release` workflow manually from `main` with the existing t
 job is idempotent: it recreates only missing or undrafted release state and never rewrites a
 published tag or asset.
 
+## Documentation
+
+The Docs workflow builds the site on pull requests and pushes to `main`. After the
+Release workflow succeeds, Docs checks that the verified tag is still the latest GitHub
+release, builds the site from that tag, and publishes it to splashdown.dev.
+
+Ship docs corrections in a patch release. If the docs on `main` already describe the
+current release, the operator can run the Docs workflow manually from `main` to publish them.
+
 ## Workflow structure
 
 The workflow has two jobs, and each installs `curtains` with the `nielsmadan/curtaincall` action,
