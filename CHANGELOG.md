@@ -8,6 +8,12 @@ release and are called out under **Breaking changes**.
 Don't edit this file by hand or add an `Unreleased` section; `curtains` refuses to release while
 one is present.
 
+## 0.20.1 - 2027-01-02
+
+### Fixes
+
+- Read macOS slot process liveness via sysctl and keep unknown state (#50)
+
 ## 0.20.0 - 2027-01-02
 
 ### Features
