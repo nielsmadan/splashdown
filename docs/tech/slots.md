@@ -4,8 +4,8 @@ Machine-wide, capacity-limited slot pool coordination, starting with Tart macOS 
 
 ## Module layout
 
-- `slot_types.py`: dependency-free dataclasses (`SlotClaim`, `SlotWaiter`, `VmInfo`, `VmProbeResult`).
-- `slot_backend.py`: bounded subprocess probes for Tart (`tart list --format json`) and process start-time verification (`ps -o lstart= -p <pid>`, never printing command args or environment).
+- `slot_types.py`: dependency-free dataclasses (`ProcessLiveness`, `ProcessProbeResult`, `SlotClaim`, `SlotWaiter`, `VmInfo`, `VmProbeResult`).
+- `slot_backend.py`: bounded subprocess probes for Tart (`tart list --format json`) and three-state process liveness/start-time verification (`alive`, `ended`, `unknown`). On macOS (`darwin`), queries `sysctl` (`CTL_KERN`, `KERN_PROC`, `KERN_PROC_PID`) via `ctypes` (`libSystem.B.dylib`) without executing `ps`; on other platforms, runs bounded `ps -o lstart= -p <pid>` (never printing command args or environment).
 - `slots.py`: TSV persistence, single-lock atomic claim/waiter transitions, idempotency keys, FIFO wait queue, stale reclamation, read-only inspection (`list_slots`), and `gc_slots`.
 
 ## Persistence & locking
@@ -19,12 +19,17 @@ Machine-wide, capacity-limited slot pool coordination, starting with Tart macOS 
 
 ## Liveness, reclamation, and accounting
 
-- Process liveness requires both `owner_pid` existence and a normalized `ps -o lstart= -p <pid>` match against `owner_started_at`. Unverifiable rows (`owner_started_at` missing) evaluate as dead.
+- Process probes return a `ProcessProbeResult` with `state` in `{"alive", "ended", "unknown"}`, optional normalized `started_at`, and optional `error`.
+  - On macOS (`darwin`), `sysctl` checks LP64 ABI compatibility, validates `size.value == 648` before reading bytes, maps `ESRCH`, zero-byte success, and zombie state (`SZOMB`) to `ended`, and maps `EPERM`/`EIO`/other errors, ABI mismatches, and malformed entries to `unknown`. Timestamps are formatted in UTC using fixed English C-locale weekday/month names (`Sat Jan 2 10:11:53 2027`) so stored values remain directly comparable with normalized `LC_ALL=C TZ=UTC ps -o lstart=` values regardless of locale.
+  - On non-macOS platforms, `ps -o lstart= -p <pid>` maps exit 1 with empty stdout and stderr to `ended`, and timeouts, `OSError`, empty exit-0 output, or other non-zero failures to `unknown`.
+- Process liveness requires both `owner_pid` existence and a normalized start-time match against `owner_started_at`. Unverifiable rows (`owner_started_at` missing) and start-time mismatches evaluate as `ended`. `owner_alive` serializes as `true`, `false`, or `null` in JSON and renders as `alive`, `dead`, or `unknown` in text output.
+- Resolving `--pid` in `claim` and `renew` distinguishes `ended` (`invalid_pid`, exit 2) from `unknown` (`process_probe_failed`, exit 1).
 - Tart discovery uses `run_finite(..., timeout=10.0)`. Only VMs with `Running == true` or `State == "running"` count as running; cached OCI images (`Source == "OCI"`, `Running == false`) and stopped local VMs are excluded from `untracked_vms` and running-VM occupancy.
 - Reclamation rule (shared by `claim_slot` and `gc_slots`):
   - Dead owner or expired TTL with no VM, or a stopped/missing VM: auto-reclaimed.
   - Dead owner or expired TTL with a running VM: kept, counted in `occupied` (not `active`), flagged `stale = True` with `stale_reason` (`owner_dead_vm_running` or `ttl_expired_vm_running`).
   - Dead owner or expired TTL when the VM probe fails: kept conservatively (ADR 0010) with `vm_state = "unknown"` and `stale_reason` (`owner_dead_vm_unknown` or `ttl_expired_vm_unknown`).
+  - Unknown owner liveness (`owner_alive = None`): emits a `process_probe_failed` warning in `claim` and `list`. An unexpired claim stays held (`reclaimable = False`, counted in `occupied`). An explicitly TTL-expired claim still follows the `ttl_expired` rules above.
 - Occupancy:
   - `active`: non-stale claims in the pool.
   - `untracked_vms`: running VMs not matched to any claim sharing the pool's backend.
@@ -36,6 +41,7 @@ Machine-wide, capacity-limited slot pool coordination, starting with Tart macOS 
 ## Wait queue & idempotency
 
 - `--key` idempotency runs before capacity and waiter checks: an active, non-stale claim with the same `(pool, key)` returns immediately with `reused: true`.
-- Dead or expired waiters are pruned before evaluating FIFO precedence.
+- Confirmed dead or expired waiters are pruned before evaluating FIFO precedence. Waiters whose liveness probe is `unknown` are kept until their deadline passes.
+- `list_slots` caches process probes per `(pid, started_at)` and only probes waiters belonging to the selected pools.
 - Non-blocking `claim` returns `slot_busy` (exit 2) whenever `free == 0` OR any active waiter exists in the pool, preventing polling callers from jumping the queue.
 - Blocking `--wait` enqueues with a monotonic `seq`, acquires only when `free > 0` and it is the head waiter, and removes its waiter row on acquisition, timeout (`wait_timeout`, exit 2), `KeyboardInterrupt`, or `SIGTERM` (exit 130).

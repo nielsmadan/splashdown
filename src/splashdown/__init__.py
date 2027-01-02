@@ -235,8 +235,22 @@ from .scanner import (
     _expand_workspace_globs,
     select_loader,
 )
-from .slot_backend import is_process_alive, list_tart_vms, probe_pool_vms, process_start_time
-from .slot_types import SlotClaim, SlotWaiter, VmInfo, VmProbeResult
+from .slot_backend import (
+    is_process_alive,
+    list_tart_vms,
+    probe_pool_vms,
+    probe_process_liveness,
+    probe_process_start,
+    process_start_time,
+)
+from .slot_types import (
+    ProcessLiveness,
+    ProcessProbeResult,
+    SlotClaim,
+    SlotWaiter,
+    VmInfo,
+    VmProbeResult,
+)
 from .slots import claim_slot, gc_slots, list_slots, release_slot, renew_slot
 from .status import ClaimListRow, TargetInventoryRow
 from .target_commands import (

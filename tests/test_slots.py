@@ -40,6 +40,18 @@ def _vm_probe(*vms: sd.VmInfo, ok: bool = True, error: str | None = None) -> sd.
     return sd.VmProbeResult(vms=tuple(vms), ok=ok, error=error)
 
 
+def _alive(started: str = "start") -> sd.ProcessProbeResult:
+    return sd.ProcessProbeResult(state="alive", started_at=started)
+
+
+def _ended() -> sd.ProcessProbeResult:
+    return sd.ProcessProbeResult(state="ended")
+
+
+def _unknown(error: str = "EPERM") -> sd.ProcessProbeResult:
+    return sd.ProcessProbeResult(state="unknown", error=error)
+
+
 def _clock(start: datetime) -> tuple[list[datetime], object]:
     box = [start]
 
@@ -115,8 +127,8 @@ def test_claim_renew_release_lifecycle(tmp_path: Path) -> None:
         state_dir=state_dir,
         now_fn=now_fn,  # type: ignore[arg-type]
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_start_fn=lambda _: "Sat Jan 2 10:00:00 2027",
-        pid_alive_fn=lambda _p, _s: True,
+        pid_start_fn=lambda _: _alive("Sat Jan 2 10:00:00 2027"),
+        pid_alive_fn=lambda _p, _s: _alive(),
     )
     assert claimed.exit_code == 0
     assert claimed.data is not None
@@ -139,7 +151,7 @@ def test_claim_renew_release_lifecycle(tmp_path: Path) -> None:
         ttl=300,
         state_dir=state_dir,
         now_fn=now_fn,  # type: ignore[arg-type]
-        pid_start_fn=lambda _: "Sat Jan 2 10:01:00 2027",
+        pid_start_fn=lambda _: _alive("Sat Jan 2 10:01:00 2027"),
     )
     assert renewed.exit_code == 0
     assert renewed.data is not None
@@ -190,8 +202,8 @@ capacity = 1
         "config_path": config_path,
         "state_dir": state_dir,
         "vm_probe_fn": lambda _: _vm_probe(),
-        "pid_start_fn": lambda _: "start",
-        "pid_alive_fn": lambda _p, _s: True,
+        "pid_start_fn": lambda _: _alive("start"),
+        "pid_alive_fn": lambda _p, _s: _alive(),
     }
     first = sd.claim_slot("a", key="same-key", **kwargs)  # type: ignore[arg-type]
     retry = sd.claim_slot("a", key="same-key", **kwargs)  # type: ignore[arg-type]
@@ -237,10 +249,36 @@ def test_validation_errors(tmp_path: Path) -> None:
         pid=999999,
         config_path=config_path,
         state_dir=state_dir,
-        pid_start_fn=lambda _: None,
+        pid_start_fn=lambda _: _ended(),
     )
     assert dead_pid.exit_code == 2
     assert dead_pid.error is not None and dead_pid.error.code == "invalid_pid"
+
+    probe_err_claim = sd.claim_slot(
+        "macos",
+        pid=42,
+        config_path=config_path,
+        state_dir=state_dir,
+        pid_start_fn=lambda _: _unknown("sysctl EPERM"),
+    )
+    assert probe_err_claim.exit_code == 1
+    assert probe_err_claim.error is not None
+    assert probe_err_claim.error.code == "process_probe_failed"
+    assert "sysctl EPERM" in probe_err_claim.error.message
+
+    dead_renew = sd.renew_slot(
+        "abc", pid=999999, state_dir=state_dir, pid_start_fn=lambda _: _ended()
+    )
+    assert dead_renew.exit_code == 2
+    assert dead_renew.error is not None and dead_renew.error.code == "invalid_pid"
+
+    probe_err_renew = sd.renew_slot(
+        "abc", pid=42, state_dir=state_dir, pid_start_fn=lambda _: _unknown("sysctl EIO")
+    )
+    assert probe_err_renew.exit_code == 1
+    assert probe_err_renew.error is not None
+    assert probe_err_renew.error.code == "process_probe_failed"
+    assert "sysctl EIO" in probe_err_renew.error.message
 
     mutual = sd.renew_slot("abc", ttl=10, no_ttl=True, state_dir=state_dir)
     assert mutual.exit_code == 2
@@ -250,7 +288,7 @@ def test_validation_errors(tmp_path: Path) -> None:
 def test_ttl_expiry_and_dead_owner_and_pid_reuse_reclaim(tmp_path: Path) -> None:
     config_path = _macos_config(tmp_path / "cfg", capacity=1)
     state_dir = tmp_path / "state"
-    t0 = datetime(2027, 1, 2, 10, 0, tzinfo=UTC)
+    t0 = datetime.now(UTC)
     box, now_fn = _clock(t0)
 
     first = sd.claim_slot(
@@ -273,7 +311,7 @@ def test_ttl_expiry_and_dead_owner_and_pid_reuse_reclaim(tmp_path: Path) -> None
         state_dir=state_dir,
         now_fn=now_fn,  # type: ignore[arg-type]
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_start_fn=lambda _: "start-old",
+        pid_start_fn=lambda _: _alive("start-old"),
     )
     assert second.exit_code == 0
     assert second.data is not None
@@ -287,7 +325,7 @@ def test_ttl_expiry_and_dead_owner_and_pid_reuse_reclaim(tmp_path: Path) -> None
         state_dir=state_dir,
         now_fn=now_fn,  # type: ignore[arg-type]
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_alive_fn=lambda pid, started: started == "start-new",
+        pid_alive_fn=lambda _pid, started: _alive() if started == "start-new" else _ended(),
     )
     assert third.exit_code == 0
     assert third.data is not None
@@ -297,7 +335,7 @@ def test_ttl_expiry_and_dead_owner_and_pid_reuse_reclaim(tmp_path: Path) -> None
 def test_stale_claim_with_running_vm_stays_occupied_until_vm_stops(tmp_path: Path) -> None:
     config_path = _macos_config(tmp_path / "cfg", capacity=1)
     state_dir = tmp_path / "state"
-    t0 = datetime(2027, 1, 2, 10, 0, tzinfo=UTC)
+    t0 = datetime.now(UTC)
     box, now_fn = _clock(t0)
 
     first = sd.claim_slot(
@@ -310,7 +348,7 @@ def test_stale_claim_with_running_vm_stays_occupied_until_vm_stops(tmp_path: Pat
         state_dir=state_dir,
         now_fn=now_fn,  # type: ignore[arg-type]
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_start_fn=lambda _: "start-500",
+        pid_start_fn=lambda _: _alive("start-500"),
     )
     assert first.exit_code == 0
 
@@ -326,7 +364,7 @@ def test_stale_claim_with_running_vm_stays_occupied_until_vm_stops(tmp_path: Pat
         state_dir=state_dir,
         now_fn=now_fn,  # type: ignore[arg-type]
         vm_probe_fn=running_probe,
-        pid_alive_fn=lambda _p, _s: False,
+        pid_alive_fn=lambda _p, _s: _ended(),
     )
     assert listed_dead.data is not None
     pool = listed_dead.data["pools"][0]
@@ -343,7 +381,7 @@ def test_stale_claim_with_running_vm_stays_occupied_until_vm_stops(tmp_path: Pat
         state_dir=state_dir,
         now_fn=now_fn,  # type: ignore[arg-type]
         vm_probe_fn=running_probe,
-        pid_alive_fn=lambda _p, _s: False,
+        pid_alive_fn=lambda _p, _s: _ended(),
     )
     assert blocked.exit_code == 2
     assert blocked.error is not None and blocked.error.code == "slot_busy"
@@ -353,7 +391,7 @@ def test_stale_claim_with_running_vm_stays_occupied_until_vm_stops(tmp_path: Pat
             state_dir=state_dir,
             now_fn=now_fn,  # type: ignore[arg-type]
             vm_probe_fn=running_probe,
-            pid_alive_fn=lambda _p, _s: False,
+            pid_alive_fn=lambda _p, _s: _ended(),
         )
         == 0
     )
@@ -365,7 +403,7 @@ def test_stale_claim_with_running_vm_stays_occupied_until_vm_stops(tmp_path: Pat
         state_dir=state_dir,
         now_fn=now_fn,  # type: ignore[arg-type]
         vm_probe_fn=running_probe,
-        pid_alive_fn=lambda _p, _s: True,
+        pid_alive_fn=lambda _p, _s: _alive(),
     )
     assert listed_ttl.data is not None
     ttl_claim = listed_ttl.data["pools"][0]["claims"][0]  # type: ignore[index]
@@ -379,7 +417,7 @@ def test_stale_claim_with_running_vm_stays_occupied_until_vm_stops(tmp_path: Pat
             state_dir=state_dir,
             now_fn=now_fn,  # type: ignore[arg-type]
             vm_probe_fn=stopped_probe,
-            pid_alive_fn=lambda _p, _s: True,
+            pid_alive_fn=lambda _p, _s: _alive(),
         )
         == 1
     )
@@ -388,7 +426,7 @@ def test_stale_claim_with_running_vm_stays_occupied_until_vm_stops(tmp_path: Pat
         state_dir=state_dir,
         now_fn=now_fn,  # type: ignore[arg-type]
         vm_probe_fn=stopped_probe,
-        pid_alive_fn=lambda _p, _s: True,
+        pid_alive_fn=lambda _p, _s: _alive(),
     )
     assert after.data is not None
     assert after.data["pools"][0]["occupied"] == 0  # type: ignore[index]
@@ -462,7 +500,7 @@ def test_list_is_strictly_read_only_and_degrades_on_tart_failure(tmp_path: Path)
         config_path=config_path,
         state_dir=state_dir,
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_start_fn=lambda _: "start-1234",
+        pid_start_fn=lambda _: _alive("start-1234"),
     )
     claim_file = state_dir / "slot-claims.tsv"
     before_bytes = claim_file.read_bytes()
@@ -471,7 +509,7 @@ def test_list_is_strictly_read_only_and_degrades_on_tart_failure(tmp_path: Path)
         config_path=config_path,
         state_dir=state_dir,
         vm_probe_fn=lambda _: _vm_probe(ok=False, error="tart crashed"),
-        pid_alive_fn=lambda _p, _s: False,
+        pid_alive_fn=lambda _p, _s: _ended(),
     )
     assert claim_file.read_bytes() == before_bytes
     assert claim_file.stat().st_mtime_ns == before_mtime
@@ -492,14 +530,14 @@ def test_claim_does_not_reclaim_vm_claim_when_probe_fails(tmp_path: Path) -> Non
         config_path=config_path,
         state_dir=state_dir,
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_start_fn=lambda _: "start-100",
+        pid_start_fn=lambda _: _alive("start-100"),
     )
     blocked = sd.claim_slot(
         "macos",
         config_path=config_path,
         state_dir=state_dir,
         vm_probe_fn=lambda _: _vm_probe(ok=False, error="tart down"),
-        pid_alive_fn=lambda _p, _s: False,
+        pid_alive_fn=lambda _p, _s: _ended(),
     )
     assert blocked.exit_code == 2
     assert blocked.error is not None and blocked.error.code == "slot_busy"
@@ -531,8 +569,8 @@ def test_fifo_wait_precedence_and_timeout_and_dead_waiter_prune(tmp_path: Path) 
             config_path=config_path,
             state_dir=state_dir,
             vm_probe_fn=lambda _: _vm_probe(),
-            pid_start_fn=lambda _: "proc-start",
-            pid_alive_fn=lambda _p, _s: True,
+            pid_start_fn=lambda _: _alive("proc-start"),
+            pid_alive_fn=lambda _p, _s: _alive(),
         )
         results[name] = res
         if res.exit_code == 0:
@@ -546,7 +584,7 @@ def test_fifo_wait_precedence_and_timeout_and_dead_waiter_prune(tmp_path: Path) 
             config_path=config_path,
             state_dir=state_dir,
             vm_probe_fn=lambda _: _vm_probe(),
-            pid_alive_fn=lambda _p, _s: True,
+            pid_alive_fn=lambda _p, _s: _alive(),
         )
         if snap.data and snap.data["pools"][0]["waiters"]:  # type: ignore[index]
             break
@@ -557,7 +595,7 @@ def test_fifo_wait_precedence_and_timeout_and_dead_waiter_prune(tmp_path: Path) 
             config_path=config_path,
             state_dir=state_dir,
             vm_probe_fn=lambda _: _vm_probe(),
-            pid_alive_fn=lambda _p, _s: True,
+            pid_alive_fn=lambda _p, _s: _alive(),
         )
         if snap.data and len(snap.data["pools"][0]["waiters"]) == 2:  # type: ignore[index]
             break
@@ -571,7 +609,7 @@ def test_fifo_wait_precedence_and_timeout_and_dead_waiter_prune(tmp_path: Path) 
         config_path=config_path,
         state_dir=state_dir,
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_alive_fn=lambda _p, _s: True,
+        pid_alive_fn=lambda _p, _s: _alive(),
     )
     assert jumper.exit_code == 2
     assert jumper.error is not None and jumper.error.code == "slot_busy"
@@ -601,8 +639,8 @@ def test_fifo_wait_precedence_and_timeout_and_dead_waiter_prune(tmp_path: Path) 
         config_path=config_path,
         state_dir=state_dir,
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_start_fn=lambda _: "proc-start",
-        pid_alive_fn=lambda _p, _s: True,
+        pid_start_fn=lambda _: _alive("proc-start"),
+        pid_alive_fn=lambda _p, _s: _alive(),
     )
     assert timed_out.exit_code == 2
     assert timed_out.error is not None and timed_out.error.code == "wait_timeout"
@@ -628,8 +666,8 @@ def test_wait_cleanup_on_keyboard_interrupt_and_dead_waiter_pruned(tmp_path: Pat
             config_path=config_path,
             state_dir=state_dir,
             vm_probe_fn=lambda _: _vm_probe(),
-            pid_start_fn=lambda _: "s",
-            pid_alive_fn=lambda _p, _s: True,
+            pid_start_fn=lambda _: _alive("s"),
+            pid_alive_fn=lambda _p, _s: _alive(),
         )
     assert interrupted.exit_code == 130
     after = sd.list_slots(
@@ -651,7 +689,7 @@ def test_wait_cleanup_on_keyboard_interrupt_and_dead_waiter_pruned(tmp_path: Pat
         config_path=config_path,
         state_dir=state_dir,
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_alive_fn=lambda _p, _s: False,
+        pid_alive_fn=lambda _p, _s: _ended(),
     )
     assert acquired.exit_code == 0
 
@@ -749,7 +787,7 @@ def test_review_fix_regressions(
 ) -> None:
     config_path = _macos_config(tmp_path / "cfg", capacity=1)
     state_dir = tmp_path / "state"
-    t0 = datetime(2027, 1, 2, 10, 0, tzinfo=UTC)
+    t0 = datetime.now(UTC)
     box, now_fn = _clock(t0)
 
     # --wait fails fast when current process start time cannot be determined.
@@ -758,10 +796,11 @@ def test_review_fix_regressions(
         wait=1.0,
         config_path=config_path,
         state_dir=state_dir,
-        pid_start_fn=lambda _: None,
+        pid_start_fn=lambda _: _unknown("sysctl EPERM"),
     )
     assert probe_fail.exit_code == 1
     assert probe_fail.error is not None and probe_fail.error.code == "process_probe_failed"
+    assert "sysctl EPERM" in probe_fail.error.message
 
     # Waiter expiring right as a slot frees returns wait_timeout instead of IndexError.
     from splashdown.slots import _claim_slot_once, _WaiterState
@@ -785,7 +824,7 @@ def test_review_fix_regressions(
         my_started_at="start",
         now_fn=now_fn,  # type: ignore[arg-type]
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_alive_fn=lambda _p, _s: True,
+        pid_alive_fn=lambda _p, _s: _alive(),
     )
     assert res is not None and res.exit_code == 2
     assert res.error is not None and res.error.code == "wait_timeout"
@@ -800,7 +839,7 @@ def test_review_fix_regressions(
         state_dir=state_dir,
         now_fn=now_fn,  # type: ignore[arg-type]
         vm_probe_fn=lambda _: _vm_probe(),
-        pid_start_fn=lambda _: "start-1234",
+        pid_start_fn=lambda _: _alive("start-1234"),
     )
     bad_cfg = tmp_path / "bad_config.toml"
     bad_cfg.write_text("[pools.macos\n", encoding="utf-8")
@@ -811,7 +850,7 @@ def test_review_fix_regressions(
             state_dir=state_dir,
             now_fn=now_fn,  # type: ignore[arg-type]
             vm_probe_fn=lambda _: _vm_probe(),
-            pid_alive_fn=lambda _p, _s: False,
+            pid_alive_fn=lambda _p, _s: _ended(),
         )
         == 0
     )
@@ -838,3 +877,254 @@ def test_review_fix_regressions(
     err_payload = json.loads(capsys.readouterr().out)
     assert err_payload["error"]["code"] == "io_error"
     assert "disk full" in err_payload["error"]["message"]
+
+
+def test_unknown_owner_liveness_keeps_unexpired_claim_held_and_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_path = _macos_config(tmp_path / "cfg", capacity=1)
+    state_dir = tmp_path / "state" / "splashdown"
+    t0 = datetime.now(UTC)
+    box, now_fn = _clock(t0)
+
+    claimed = sd.claim_slot(
+        "macos",
+        holder="active-worker",
+        pid=500,
+        vm_name="vm-1",
+        ttl=60,
+        config_path=config_path,
+        state_dir=state_dir,
+        now_fn=now_fn,  # type: ignore[arg-type]
+        vm_probe_fn=lambda _: _vm_probe(),
+        pid_start_fn=lambda _: _alive("Sat Jan 2 10:00:00 2027"),
+    )
+    assert claimed.exit_code == 0
+
+    stopped_vm = lambda _b: _vm_probe(sd.VmInfo("vm-1", "local", "stopped", False))  # noqa: E731
+    running_vm = lambda _b: _vm_probe(sd.VmInfo("vm-1", "local", "running", True))  # noqa: E731
+    failed_vm = lambda _b: _vm_probe(ok=False, error="tart down")  # noqa: E731
+    probe_unknown = lambda _p, _s: _unknown("sysctl EPERM")  # noqa: E731
+
+    # Unexpired claim with unknown owner liveness stays held in list, claim, and gc.
+    listed = sd.list_slots(
+        config_path=config_path,
+        state_dir=state_dir,
+        now_fn=now_fn,  # type: ignore[arg-type]
+        vm_probe_fn=stopped_vm,
+        pid_alive_fn=probe_unknown,
+    )
+    assert listed.exit_code == 0
+    assert listed.warnings and listed.warnings[0].code == "process_probe_failed"
+    assert "sysctl EPERM" in listed.warnings[0].message
+    assert listed.data is not None
+    pool = listed.data["pools"][0]
+    assert isinstance(pool, dict)
+    assert pool["active"] == 1
+    assert pool["occupied"] == 1
+    assert pool["free"] == 0
+    claim_entry = pool["claims"][0]
+    assert claim_entry["owner_alive"] is None
+    assert claim_entry["stale"] is False
+    assert claim_entry["stale_reason"] is None
+
+    # Text output renders owner_alive=None as unknown and emits warning to stderr.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    with (
+        patch("splashdown.slot_backend.probe_process_start", return_value=_unknown("sysctl EPERM")),
+        patch("splashdown.slot_backend.list_tart_vms", return_value=stopped_vm(None)),
+    ):
+        assert sd.main(["slot", "list", "macos"]) == 0
+    captured = capsys.readouterr()
+    assert "pid=500(unknown)" in captured.out
+    assert "warning: process 500 probe failed: sysctl EPERM" in captured.err
+
+    blocked = sd.claim_slot(
+        "macos",
+        holder="intruder",
+        config_path=config_path,
+        state_dir=state_dir,
+        now_fn=now_fn,  # type: ignore[arg-type]
+        vm_probe_fn=stopped_vm,
+        pid_alive_fn=probe_unknown,
+    )
+    assert blocked.exit_code == 2
+    assert blocked.error is not None and blocked.error.code == "slot_busy"
+    assert blocked.warnings and blocked.warnings[0].code == "process_probe_failed"
+
+    assert (
+        sd.gc_slots(
+            config_path=config_path,
+            state_dir=state_dir,
+            now_fn=now_fn,  # type: ignore[arg-type]
+            vm_probe_fn=stopped_vm,
+            pid_alive_fn=probe_unknown,
+        )
+        == 0
+    )
+
+    # Once TTL expires, unknown owner liveness still follows ttl_expired rules.
+    box[0] = t0 + timedelta(seconds=60)
+    listed_expired_running = sd.list_slots(
+        config_path=config_path,
+        state_dir=state_dir,
+        now_fn=now_fn,  # type: ignore[arg-type]
+        vm_probe_fn=running_vm,
+        pid_alive_fn=probe_unknown,
+    )
+    assert listed_expired_running.warnings
+    assert listed_expired_running.data is not None
+    exp_running = listed_expired_running.data["pools"][0]["claims"][0]  # type: ignore[index]
+    assert exp_running["owner_alive"] is None
+    assert exp_running["stale"] is True
+    assert exp_running["stale_reason"] == "ttl_expired_vm_running"
+
+    listed_expired_vm_unknown = sd.list_slots(
+        config_path=config_path,
+        state_dir=state_dir,
+        now_fn=now_fn,  # type: ignore[arg-type]
+        vm_probe_fn=failed_vm,
+        pid_alive_fn=probe_unknown,
+    )
+    assert listed_expired_vm_unknown.data is not None
+    exp_unknown = listed_expired_vm_unknown.data["pools"][0]["claims"][0]  # type: ignore[index]
+    assert exp_unknown["owner_alive"] is None
+    assert exp_unknown["stale"] is True
+    assert exp_unknown["stale_reason"] == "ttl_expired_vm_unknown"
+
+    assert (
+        sd.gc_slots(
+            config_path=config_path,
+            state_dir=state_dir,
+            now_fn=now_fn,  # type: ignore[arg-type]
+            vm_probe_fn=stopped_vm,
+            pid_alive_fn=probe_unknown,
+        )
+        == 1
+    )
+
+
+def test_unknown_owner_non_vm_claim_stays_held_until_ttl() -> None:
+    t0 = datetime(2027, 1, 2, 10, 0, tzinfo=UTC)
+    claim = sd.SlotClaim(
+        claim_id="c1",
+        pool="macos",
+        kind="cpu",
+        holder="worker",
+        checkout=None,
+        claimed_at=t0.isoformat(),
+        expires_at=(t0 + timedelta(seconds=60)).isoformat(),
+        key=None,
+        owner_pid=777,
+        owner_started_at="Sat Jan 2 10:00:00 2027",
+        vm_name=None,
+    )
+    from splashdown.slots import _evaluate_claim
+
+    held = _evaluate_claim(
+        claim,
+        vm_probe=None,
+        now=t0,
+        pid_alive_fn=lambda _p, _s: _unknown("EIO"),
+    )
+    assert held.owner_alive is None
+    assert held.stale is False
+    assert held.stale_reason is None
+    assert held.reclaimable is False
+
+    expired = _evaluate_claim(
+        claim,
+        vm_probe=None,
+        now=t0 + timedelta(seconds=60),
+        pid_alive_fn=lambda _p, _s: _unknown("EIO"),
+    )
+    assert expired.owner_alive is None
+    assert expired.stale is True
+    assert expired.stale_reason == "ttl_expired"
+    assert expired.reclaimable is True
+
+
+def test_unknown_waiter_is_kept_until_deadline_and_list_scopes_waiter_probes(
+    tmp_path: Path,
+) -> None:
+    config_path = _write_config(
+        tmp_path / "cfg",
+        """
+[pools.a]
+kind = "vm"
+backend = "tart"
+capacity = 1
+
+[pools.b]
+kind = "vm"
+backend = "tart"
+capacity = 1
+""",
+    )
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    t0 = datetime.now(UTC)
+    box, now_fn = _clock(t0)
+    future = (t0 + timedelta(seconds=60)).isoformat()
+    (state_dir / "slot-waiters.tsv").write_text(
+        f"wa\ta\twaiter-a\t/tmp\t111\tstart-a\t{t0.isoformat()}\t{future}\t1\n"
+        f"wb\tb\twaiter-b\t/tmp\t222\tstart-b\t{t0.isoformat()}\t{future}\t2\n",
+        encoding="utf-8",
+    )
+
+    probed_pids: list[int] = []
+
+    def probe_unknown(pid: int, _started: str | None) -> sd.ProcessProbeResult:
+        probed_pids.append(pid)
+        return _unknown("sysctl EPERM")
+
+    listed_a = sd.list_slots(
+        "a",
+        config_path=config_path,
+        state_dir=state_dir,
+        now_fn=now_fn,  # type: ignore[arg-type]
+        vm_probe_fn=lambda _: _vm_probe(),
+        pid_alive_fn=probe_unknown,
+    )
+    assert probed_pids == [111]
+    assert listed_a.warnings and listed_a.warnings[0].code == "process_probe_failed"
+    assert listed_a.data is not None
+    assert len(listed_a.data["pools"][0]["waiters"]) == 1  # type: ignore[index]
+
+    # Non-blocking claim on pool a must respect the unknown-liveness waiter without probing pool b.
+    probed_pids.clear()
+    blocked = sd.claim_slot(
+        "a",
+        holder="jumper",
+        config_path=config_path,
+        state_dir=state_dir,
+        now_fn=now_fn,  # type: ignore[arg-type]
+        vm_probe_fn=lambda _: _vm_probe(),
+        pid_alive_fn=probe_unknown,
+    )
+    assert probed_pids == [111]
+    assert blocked.exit_code == 2
+    assert blocked.error is not None and blocked.error.code == "slot_busy"
+    assert blocked.warnings and blocked.warnings[0].code == "process_probe_failed"
+
+    # gc keeps unknown waiters before deadline.
+    sd.gc_slots(
+        config_path=config_path,
+        state_dir=state_dir,
+        now_fn=now_fn,  # type: ignore[arg-type]
+        vm_probe_fn=lambda _: _vm_probe(),
+        pid_alive_fn=probe_unknown,
+    )
+    assert "wa\ta\t" in (state_dir / "slot-waiters.tsv").read_text(encoding="utf-8")
+
+    # Once deadline passes, waiter is pruned even when probe is unknown.
+    box[0] = t0 + timedelta(seconds=60)
+    sd.gc_slots(
+        config_path=config_path,
+        state_dir=state_dir,
+        now_fn=now_fn,  # type: ignore[arg-type]
+        vm_probe_fn=lambda _: _vm_probe(),
+        pid_alive_fn=probe_unknown,
+    )
+    assert (state_dir / "slot-waiters.tsv").read_text(encoding="utf-8") == ""
