@@ -8,6 +8,16 @@ release and are called out under **Breaking changes**.
 Don't edit this file by hand or add an `Unreleased` section; `curtains` refuses to release while
 one is present.
 
+## 0.20.0 - 2027-01-02
+
+### Features
+
+- Add machine-wide VM slot pools (#47)
+
+### Fixes
+
+- Publish documentation from the release tag (#46)
+
 ## 0.19.0 - 2026-12-27
 
 ### Features
