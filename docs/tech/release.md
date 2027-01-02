@@ -46,7 +46,8 @@ The GitHub workflow then verifies the tag, builds and tests the package, publish
 and updates the Homebrew formula. The command finishes after the push and prints workflow and
 release links. Publication runs asynchronously; local success confirms the Git push, and the linked
 workflow reports publication success or failure. CI uses `gh` to create the GitHub release record
-and upload artifacts, which Git cannot do. Do not run a release unless explicitly requested.
+and upload artifacts, which Git cannot do. Run a release only when asked to or when releasing is
+your role.
 
 Failed preparation or push leaves local changes/commits/tags available for inspection. Failed
 publication leaves the remote tag in place; inspect the linked workflow, address the cause, and
