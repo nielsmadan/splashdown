@@ -309,7 +309,10 @@ Claims one slot from `POOL`.
 
 - `--holder LABEL`: optional caller or owner label.
 - `--pid PID`: optional owner process ID. Splashdown verifies the process is running and records
-  its start time (`owner_started_at`) so PID reuse cannot produce false-positive liveness.
+  its start time (`owner_started_at`) so PID reuse cannot produce false-positive liveness. On macOS,
+  this reads process metadata directly via `sysctl` without calling `ps`. A missing process fails
+  with `invalid_pid` (exit 2), while an inconclusive or failed lookup fails with
+  `process_probe_failed` (exit 1).
 - `--vm NAME`: optional VM name attached to the claim.
 - `--ttl SECONDS`: optional positive integer time-to-live (at most 2,592,000 seconds, 30 days).
   Omit for no TTL expiry.
@@ -351,13 +354,18 @@ Each entry in `data.pools` reports:
 - `pool`, `kind`, `backend`, `capacity`, `active` (valid non-stale claims), `occupied` (active
   claims plus stale claims with a running or unknown-state VM plus untracked running VMs), `free`
   (`max(0, capacity - occupied)`), and `vm_probe_ok`.
-- `claims`: per-claim fields plus `owner_alive`, `vm_state`, `stale`, and `stale_reason`.
+- `claims`: per-claim fields plus `owner_alive` (`true`, `false`, or `null` when liveness cannot
+  be verified), `vm_state`, `stale`, and `stale_reason`. Text output renders `owner_alive` as
+  `alive`, `dead`, or `unknown`.
 - `waiters`: active FIFO waiters with `position`, `waiter_id`, `holder`, `checkout`, `since`, and
-  `deadline`.
+  `deadline`. Waiters whose liveness cannot be verified stay queued until their deadline passes.
 - `untracked_vms`: running Tart VMs not matched to any claim (`name` and `state`).
 
 If `tart` is missing or the probe fails, `list` degrades gracefully with exit 0, a
 `vm_probe_failed` warning, `vm_probe_ok: false`, and `vm_state: "unknown"` for VM-attached claims.
+If a process liveness lookup fails, `claim` and `list` emit a `process_probe_failed` warning and
+keep unexpired claims held conservatively instead of reclaiming them. Claims whose TTL has expired
+still follow the normal `ttl_expired` rules.
 
 ### Exit codes
 

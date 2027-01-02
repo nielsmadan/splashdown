@@ -351,7 +351,8 @@ def _render_slot_claim_entry(claim: dict[str, object]) -> None:
     if claim.get("vm_name"):
         bits.append(f"vm={claim['vm_name']}({claim.get('vm_state') or 'unknown'})")
     if claim.get("owner_pid") is not None:
-        alive = "alive" if claim.get("owner_alive") else "dead"
+        owner_alive = claim.get("owner_alive")
+        alive = "alive" if owner_alive is True else ("dead" if owner_alive is False else "unknown")
         bits.append(f"pid={claim['owner_pid']}({alive})")
     if claim.get("expires_at"):
         bits.append(f"expires={claim['expires_at']}")

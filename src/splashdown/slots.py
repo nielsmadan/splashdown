@@ -19,8 +19,8 @@ from .errors import ApplicationError, UsageError
 from .recipe import GlobalConfig, PoolConfig, _global_config_path
 from .registry import _TSV_FORBIDDEN, _atomic_write, _snapshot_rows, _tsv_field
 from .results import CommandResult, Diagnostic, JsonObject, JsonValue
-from .slot_backend import is_process_alive, probe_pool_vms, process_start_time
-from .slot_types import SlotClaim, SlotWaiter, VmProbeResult
+from .slot_backend import probe_pool_vms, probe_process_liveness, probe_process_start
+from .slot_types import ProcessProbeResult, SlotClaim, SlotWaiter, VmProbeResult
 
 _CLAIM_ROW_FIELDS = 11
 _WAITER_ROW_FIELDS = 9
@@ -53,8 +53,8 @@ _WAITER_FIELD_NAMES = (
 
 NowFn = Callable[[], datetime]
 VmProbeFn = Callable[[str | None], VmProbeResult]
-PidAliveFn = Callable[[int, str | None], bool]
-PidStartFn = Callable[[int], str | None]
+PidAliveFn = Callable[[int, str | None], ProcessProbeResult]
+PidStartFn = Callable[[int], ProcessProbeResult]
 
 
 class _WaitInterrupted(KeyboardInterrupt):
@@ -70,7 +70,7 @@ class _WaiterState:
 @dataclass(frozen=True)
 class EvaluatedClaim:
     claim: SlotClaim
-    owner_alive: bool
+    owner_alive: bool | None
     vm_state: str | None
     stale: bool
     stale_reason: str | None
@@ -374,15 +374,23 @@ def _resolve_owner(
         return None, None
     if type(pid) is not int or pid <= 0:
         raise UsageError("--pid must be a positive integer")
-    started_at = pid_start_fn(pid)
-    if started_at is None:
+    probe = pid_start_fn(pid)
+    if probe.state == "ended":
         raise ApplicationError(
             f"process {pid} is not running",
             exit_code=2,
             is_error=True,
             code="invalid_pid",
         )
-    return pid, started_at
+    if probe.state != "alive" or not probe.started_at:
+        detail = f": {probe.error}" if probe.error else ""
+        raise ApplicationError(
+            f"unable to verify process {pid}{detail}",
+            exit_code=1,
+            is_error=True,
+            code="process_probe_failed",
+        )
+    return pid, probe.started_at
 
 
 def _load_pools(config_path: Path | None = None) -> dict[str, PoolConfig]:
@@ -408,6 +416,37 @@ def _require_pool(pools: dict[str, PoolConfig], pool_name: str) -> PoolConfig:
     return pool
 
 
+def _make_cached_pid_probe(
+    pid_alive_fn: PidAliveFn,
+    warnings: list[Diagnostic],
+) -> PidAliveFn:
+    pid_cache: dict[tuple[int, str | None], ProcessProbeResult] = {}
+
+    def cached_alive(pid_val: int, started: str | None) -> ProcessProbeResult:
+        cache_key = (pid_val, started)
+        if cache_key not in pid_cache:
+            probe = pid_alive_fn(pid_val, started)
+            pid_cache[cache_key] = probe
+            if probe.state == "unknown":
+                warnings.append(
+                    Diagnostic(
+                        "process_probe_failed",
+                        f"process {pid_val} probe failed: {probe.error or 'unknown error'}",
+                    )
+                )
+        return pid_cache[cache_key]
+
+    return cached_alive
+
+
+def _owner_alive_value(probe: ProcessProbeResult) -> bool | None:
+    if probe.state == "alive":
+        return True
+    if probe.state == "ended":
+        return False
+    return None
+
+
 def _evaluate_claim(
     claim: SlotClaim,
     *,
@@ -415,17 +454,18 @@ def _evaluate_claim(
     now: datetime,
     pid_alive_fn: PidAliveFn,
 ) -> EvaluatedClaim:
-    owner_alive = (
-        True if claim.owner_pid is None else pid_alive_fn(claim.owner_pid, claim.owner_started_at)
+    owner_alive: bool | None = (
+        True
+        if claim.owner_pid is None
+        else _owner_alive_value(pid_alive_fn(claim.owner_pid, claim.owner_started_at))
     )
+    owner_dead = owner_alive is False
     expires_at = _parse_iso(claim.expires_at) if claim.expires_at is not None else None
     ttl_expired = expires_at is not None and expires_at <= now
-    needs_attention = (not owner_alive) or ttl_expired
+    needs_attention = owner_dead or ttl_expired
 
     if claim.kind != "vm" or claim.vm_name is None:
-        stale_reason = (
-            ("owner_dead" if not owner_alive else "ttl_expired") if needs_attention else None
-        )
+        stale_reason = ("owner_dead" if owner_dead else "ttl_expired") if needs_attention else None
         return EvaluatedClaim(
             claim=claim,
             owner_alive=owner_alive,
@@ -438,7 +478,7 @@ def _evaluate_claim(
     if vm_probe is None or not vm_probe.ok:
         stale_reason = None
         if needs_attention:
-            stale_reason = "owner_dead_vm_unknown" if not owner_alive else "ttl_expired_vm_unknown"
+            stale_reason = "owner_dead_vm_unknown" if owner_dead else "ttl_expired_vm_unknown"
         return EvaluatedClaim(
             claim=claim,
             owner_alive=owner_alive,
@@ -452,7 +492,7 @@ def _evaluate_claim(
     vm_state = vm.state if vm is not None else "missing"
     vm_running = vm is not None and vm.running
     if needs_attention and vm_running:
-        reason = "owner_dead_vm_running" if not owner_alive else "ttl_expired_vm_running"
+        reason = "owner_dead_vm_running" if owner_dead else "ttl_expired_vm_running"
         return EvaluatedClaim(
             claim=claim,
             owner_alive=owner_alive,
@@ -461,7 +501,7 @@ def _evaluate_claim(
             stale_reason=reason,
             reclaimable=False,
         )
-    stale_reason = ("owner_dead" if not owner_alive else "ttl_expired") if needs_attention else None
+    stale_reason = ("owner_dead" if owner_dead else "ttl_expired") if needs_attention else None
     return EvaluatedClaim(
         claim=claim,
         owner_alive=owner_alive,
@@ -484,7 +524,10 @@ def _prune_waiters(
         deadline = _parse_iso(waiter.deadline)
         if deadline is None or deadline <= now:
             continue
-        if waiter.waiter_id == keep_waiter_id or pid_alive_fn(waiter.pid, waiter.started_at):
+        if (
+            waiter.waiter_id == keep_waiter_id
+            or pid_alive_fn(waiter.pid, waiter.started_at).state != "ended"
+        ):
             kept.append(waiter)
     return kept
 
@@ -580,13 +623,7 @@ def _claim_slot_once(  # noqa: PLR0913, PLR0912, PLR0915
             )
         )
 
-    pid_cache: dict[tuple[int, str | None], bool] = {}
-
-    def cached_alive(pid_val: int, started: str | None) -> bool:
-        cache_key = (pid_val, started)
-        if cache_key not in pid_cache:
-            pid_cache[cache_key] = pid_alive_fn(pid_val, started)
-        return pid_cache[cache_key]
+    cached_alive = _make_cached_pid_probe(pid_alive_fn, warnings)
 
     with _slots_lock(state_dir) as (claim_file, waiter_file):
         now = now_fn()
@@ -615,12 +652,15 @@ def _claim_slot_once(  # noqa: PLR0913, PLR0912, PLR0915
         if claims_changed:
             _write_claims_unlocked(claim_file, kept_claims)
 
-        kept_waiters = _prune_waiters(
-            waiters,
+        pool_only_waiters = [w for w in waiters if w.pool == pool.name]
+        other_waiters = [w for w in waiters if w.pool != pool.name]
+        kept_pool_waiters = _prune_waiters(
+            pool_only_waiters,
             now=now,
             pid_alive_fn=cached_alive,
             keep_waiter_id=waiter_state.waiter_id,
         )
+        kept_waiters = [*other_waiters, *kept_pool_waiters]
         waiters_changed = len(kept_waiters) != len(waiters)
 
         if key is not None:
@@ -771,8 +811,8 @@ def claim_slot(  # noqa: PLR0913
     state_dir: Path | None = None,
     now_fn: NowFn = _utc_now,
     vm_probe_fn: VmProbeFn = probe_pool_vms,
-    pid_alive_fn: PidAliveFn = is_process_alive,
-    pid_start_fn: PidStartFn = process_start_time,
+    pid_alive_fn: PidAliveFn = probe_process_liveness,
+    pid_start_fn: PidStartFn = probe_process_start,
     poll_interval: float = _WAIT_POLL_SECONDS,
 ) -> CommandResult:
     try:
@@ -795,17 +835,21 @@ def claim_slot(  # noqa: PLR0913
 
     target_dir = state_directory() if state_dir is None else state_dir
     my_pid = os.getpid()
-    my_started_at = pid_start_fn(my_pid) if clean_wait is not None else None
-    if clean_wait is not None and my_started_at is None:
+    my_probe = pid_start_fn(my_pid) if clean_wait is not None else None
+    if clean_wait is not None and (
+        my_probe is None or my_probe.state != "alive" or not my_probe.started_at
+    ):
+        detail = f": {my_probe.error}" if my_probe is not None and my_probe.error else ""
         return CommandResult(
             command="slot claim",
             status="error",
             exit_code=1,
             error=Diagnostic(
                 "process_probe_failed",
-                "unable to verify current process start time for --wait",
+                f"unable to verify current process start time for --wait{detail}",
             ),
         )
+    my_started_at = my_probe.started_at if my_probe is not None else None
     waiter_state = _WaiterState()
 
     def _on_sigterm(_signum: int, _frame: FrameType | None) -> None:
@@ -883,7 +927,7 @@ def renew_slot(  # noqa: PLR0913
     no_ttl: bool = False,
     state_dir: Path | None = None,
     now_fn: NowFn = _utc_now,
-    pid_start_fn: PidStartFn = process_start_time,
+    pid_start_fn: PidStartFn = probe_process_start,
 ) -> CommandResult:
     try:
         clean_id = _validate_optional_text(claim_id, option="claim_id")
@@ -979,7 +1023,7 @@ def list_slots(
     state_dir: Path | None = None,
     now_fn: NowFn = _utc_now,
     vm_probe_fn: VmProbeFn = probe_pool_vms,
-    pid_alive_fn: PidAliveFn = is_process_alive,
+    pid_alive_fn: PidAliveFn = probe_process_liveness,
 ) -> CommandResult:
     try:
         pools = _load_pools(config_path)
@@ -1022,7 +1066,10 @@ def list_slots(
                     )
                 )
 
-    active_waiters = _prune_waiters(waiters, now=now, pid_alive_fn=pid_alive_fn)
+    cached_alive = _make_cached_pid_probe(pid_alive_fn, warnings)
+    selected_names = {pool.name for pool in selected}
+    selected_waiters = [waiter for waiter in waiters if waiter.pool in selected_names]
+    active_waiters = _prune_waiters(selected_waiters, now=now, pid_alive_fn=cached_alive)
     pool_payloads: list[JsonValue] = []
     for pool in selected:
         pool_probe = probe_cache.get(pool.backend) if pool.kind == "vm" else None
@@ -1031,7 +1078,7 @@ def list_slots(
                 claim,
                 vm_probe=pool_probe,
                 now=now,
-                pid_alive_fn=pid_alive_fn,
+                pid_alive_fn=cached_alive,
             )
             for claim in claims
             if claim.pool == pool.name
@@ -1084,7 +1131,7 @@ def gc_slots(
     state_dir: Path | None = None,
     now_fn: NowFn = _utc_now,
     vm_probe_fn: VmProbeFn = probe_pool_vms,
-    pid_alive_fn: PidAliveFn = is_process_alive,
+    pid_alive_fn: PidAliveFn = probe_process_liveness,
 ) -> int:
     target_dir = state_directory() if state_dir is None else state_dir
     claim_file, waiter_file, _lock = _slot_paths(target_dir)

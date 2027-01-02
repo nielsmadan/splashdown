@@ -1,8 +1,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 from .results import JsonObject
+
+ProcessLiveness = Literal["alive", "ended", "unknown"]
+
+
+@dataclass(frozen=True)
+class ProcessProbeResult:
+    state: ProcessLiveness
+    started_at: str | None = None
+    error: str | None = None
 
 
 @dataclass(frozen=True)
