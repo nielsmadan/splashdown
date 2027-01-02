@@ -11,7 +11,7 @@ checks defined in `wiring.py`. Shared-result status gathering lives in `status.p
 `results.py` defines dependency-free `CommandResult`, `Diagnostic`, JSON types, and the
 validating `result_payload` serializer. `ApplicationError` carries a stable code, optional data,
 partial state, warnings and next steps. `emit_result` is the final output boundary: JSON gets one
-seven-key envelope, while text invokes a data renderer before stderr diagnostics. AI, env inspection, status, and doctor are
+seven-key envelope, while text invokes a data renderer before stderr diagnostics. AI, env inspection, status, doctor, and slot commands are
 migrated consumers. Other handlers retain their existing output ownership until migrated.
 Text diagnostics escape terminal control characters through `terminal.py`, preserving newlines
 and tabs. JSON retains the original message value. Physical claim output uses the persisted

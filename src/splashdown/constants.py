@@ -17,11 +17,17 @@ KV_REGISTRY = REGISTRY_DIR / "kv.tsv"
 DEVICE_REGISTRY = REGISTRY_DIR / "devices.tsv"
 CLAIM_REGISTRY = REGISTRY_DIR / "claims.tsv"
 CLAIM_NOTICE_REGISTRY = REGISTRY_DIR / "claim-notices.tsv"
+SLOT_CLAIM_REGISTRY = REGISTRY_DIR / "slot-claims.tsv"
+SLOT_WAITER_REGISTRY = REGISTRY_DIR / "slot-waiters.tsv"
 CLAIM_NOTICE_DAYS = 30
+MAX_SLOT_TTL_SECONDS = 30 * 24 * 3600
 
 ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 TARGET_VARIANT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
+POOL_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 TARGET_TYPES = ("simulator", "emulator", "device")
+POOL_KINDS = ("vm",)
+VM_BACKENDS = ("tart",)
 RECIPE_NAME = "splashdown.toml"
 LOCAL_NAME = "splashdown.local.toml"
 GLOBAL_CONFIG_NAME = "config.toml"
