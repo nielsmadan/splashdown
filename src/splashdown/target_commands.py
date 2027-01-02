@@ -221,11 +221,15 @@ def cmd_target_gc(registry: Registry, *, warned: set[str] | None = None) -> int:
 
 
 def cmd_gc(registry: Registry) -> int:
+    from .slots import gc_slots  # noqa: PLC0415
+
     warned: set[str] = set()
     reconciled = cmd_target_gc(registry, warned=warned)
     removed = registry.gc(include_devices=False)
+    reclaimed_slots = gc_slots(state_dir=registry.state_dir)
+    slot_suffix = f", reclaimed {reclaimed_slots} slot claim(s)" if reclaimed_slots else ""
     print(
-        f"gc: removed {removed} registry entries, reconciled {reconciled} device row(s)",
+        f"gc: removed {removed} registry entries, reconciled {reconciled} device row(s){slot_suffix}",
         file=sys.stderr,
     )
     return 0

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
@@ -331,3 +331,85 @@ def render_doctor_result(result: CommandResult) -> None:
         )
         if summary.get("applicable") == 0:
             print("No applicable checks were completed; this is not a project health assessment.")
+
+
+def _render_slot_claim_text(data: Mapping[str, object], *, prefix: str) -> None:
+    parts = [f"{prefix} {data['claim_id']} ({data['pool']})"]
+    if data.get("holder"):
+        parts.append(f"holder={data['holder']}")
+    if data.get("vm_name"):
+        parts.append(f"vm={data['vm_name']}")
+    if data.get("expires_at"):
+        parts.append(f"expires={data['expires_at']}")
+    print(terminal_text("  ".join(parts)))
+
+
+def _render_slot_claim_entry(claim: dict[str, object]) -> None:
+    bits = [f"claim {claim['claim_id']}"]
+    if claim.get("holder"):
+        bits.append(f"holder={claim['holder']}")
+    if claim.get("vm_name"):
+        bits.append(f"vm={claim['vm_name']}({claim.get('vm_state') or 'unknown'})")
+    if claim.get("owner_pid") is not None:
+        alive = "alive" if claim.get("owner_alive") else "dead"
+        bits.append(f"pid={claim['owner_pid']}({alive})")
+    if claim.get("expires_at"):
+        bits.append(f"expires={claim['expires_at']}")
+    if claim.get("stale"):
+        bits.append(f"stale={claim.get('stale_reason') or 'true'}")
+    print(terminal_text("  " + "  ".join(bits)))
+
+
+def _render_slot_list_text(pools: list[object]) -> None:
+    if not pools:
+        print("No pools configured.")
+        return
+    for pool in pools:
+        if not isinstance(pool, dict):
+            continue
+        backend = f" ({pool['backend']})" if pool.get("backend") else ""
+        print(
+            f"{pool['pool']} [{pool['kind']}{backend}]: "
+            f"active={pool['active']} occupied={pool['occupied']} "
+            f"free={pool['free']} capacity={pool['capacity']}"
+        )
+        claims = pool.get("claims")
+        if isinstance(claims, list):
+            for claim in claims:
+                if isinstance(claim, dict):
+                    _render_slot_claim_entry(claim)
+        waiters = pool.get("waiters")
+        if isinstance(waiters, list):
+            for waiter in waiters:
+                if isinstance(waiter, dict):
+                    holder = f" holder={waiter['holder']}" if waiter.get("holder") else ""
+                    print(
+                        terminal_text(
+                            f"  waiter #{waiter['position']}{holder} "
+                            f"since={waiter['since']} deadline={waiter['deadline']}"
+                        )
+                    )
+        untracked = pool.get("untracked_vms")
+        if isinstance(untracked, list):
+            for vm in untracked:
+                if isinstance(vm, dict):
+                    print(terminal_text(f"  untracked vm={vm['name']} ({vm['state']})"))
+
+
+def render_slot_result(result: CommandResult) -> None:
+    if result.status != "success" or result.data is None:
+        return
+    if result.command == "slot list":
+        pools = result.data.get("pools")
+        if isinstance(pools, list):
+            _render_slot_list_text(list(pools))
+        return
+    if result.command == "slot claim":
+        prefix = "reused" if result.data.get("reused") else "claimed"
+        _render_slot_claim_text(result.data, prefix=prefix)
+        return
+    if result.command == "slot renew":
+        _render_slot_claim_text(result.data, prefix="renewed")
+        return
+    if result.command == "slot release":
+        _render_slot_claim_text(result.data, prefix="released")

@@ -201,9 +201,10 @@ Set up a project
 
 More
   target   …                 declare & manage device targets   (splash target --help)
+  slot     …                 claim & inspect VM slot pools     (splash slot --help)
   ai       …                 inspect & maintain agent guidance (splash ai --help)
   env      …                 inspect resolved values           (splash env --help)
-  gc                         drop dead-checkout entries (ports, vars, sims)
+  gc                         drop dead-checkout entries (ports, vars, sims, slots)
   completion [shell]         print shell completion setup
   help [COMMAND ...]         show help for an exact command path
 """
@@ -228,6 +229,7 @@ KNOWN_CMDS = {
     "stop",
     "destroy",
     "target",
+    "slot",
     "completion",
     "ai",
     "help",
@@ -239,6 +241,7 @@ def _build_parser(state: ParseState | None = None) -> _Parser:  # noqa: PLR0915 
         available_platform_completer,
         device_arg_completer,
         physical_variant_completer,
+        pool_completer,
         variant_completer,
     )
 
@@ -494,6 +497,40 @@ def _build_parser(state: ParseState | None = None) -> _Parser:  # noqa: PLR0915 
     release.add_argument("--all", action="store_true", dest="all_owned")
     release.add_argument("--force", action="store_true")
 
+    slot = sub.add_parser(
+        "slot",
+        help=argparse.SUPPRESS,
+        description="Claim, wait for, renew, release, and inspect machine-wide slot pools.",
+        epilog=_FORMAT_OUTPUT_HELP,
+    )
+    slotsub = slot.add_subparsers(dest="slot_cmd", required=True, metavar="ACTION")
+
+    slot_claim = slotsub.add_parser("claim", help="claim a slot from a configured pool")
+    slot_claim_pool = slot_claim.add_argument("pool", help="configured pool name")
+    slot_claim_pool.completer = pool_completer  # type: ignore[attr-defined]
+    slot_claim.add_argument("--holder", help="caller or owner label")
+    slot_claim.add_argument("--pid", type=int, help="owner process ID")
+    slot_claim.add_argument("--vm", dest="vm_name", help="VM name attached to the claim")
+    slot_claim.add_argument("--ttl", type=int, help="time-to-live in seconds")
+    slot_claim.add_argument("--key", help="idempotency key scoped per pool")
+    slot_claim.add_argument("--wait", type=float, help="FIFO wait timeout in seconds")
+
+    slot_renew = slotsub.add_parser("renew", help="update or adopt an active slot claim")
+    slot_renew.add_argument("claim_id", help="slot claim identifier")
+    slot_renew.add_argument("--pid", type=int, help="new owner process ID")
+    slot_renew.add_argument("--vm", dest="vm_name", help="VM name attached to the claim")
+    slot_renew.add_argument("--holder", help="caller or owner label")
+    ttl_group = slot_renew.add_mutually_exclusive_group()
+    ttl_group.add_argument("--ttl", type=int, help="new time-to-live in seconds")
+    ttl_group.add_argument("--no-ttl", action="store_true", help="remove TTL expiry")
+
+    slot_release = slotsub.add_parser("release", help="release a slot claim")
+    slot_release.add_argument("claim_id", help="slot claim identifier")
+
+    slot_list = slotsub.add_parser("list", help="inspect configured pools and claims (read-only)")
+    slot_list_pool = slot_list.add_argument("pool", nargs="?", help="configured pool name")
+    slot_list_pool.completer = pool_completer  # type: ignore[attr-defined]
+
     help_parser = sub.add_parser("help", help=argparse.SUPPRESS)
     help_parser.add_argument("command_path", nargs="*", metavar="COMMAND")
     _configure_parser_tree(parser, state if state is not None else ParseState())
@@ -594,7 +631,7 @@ def _validate_parsed_args(parser: _Parser, args: argparse.Namespace) -> None:
         parser.error("target remove device cannot be combined with --keep-instance")
 
     supports_format = (
-        args.cmd in {"sync", "status", "init", "ai", "doctor"}
+        args.cmd in {"sync", "status", "init", "ai", "doctor", "slot"}
         or (args.cmd == "completion" and args.format == "text")
         or (args.cmd == "env" and args.env_cmd in {None, "get"})
         or (args.cmd == "target" and args.target_cmd in {None, "add", "claim", "claims"})
@@ -602,7 +639,7 @@ def _validate_parsed_args(parser: _Parser, args: argparse.Namespace) -> None:
     if args.format is not None and not supports_format:
         error = _ParserUsageError(
             "--format is only supported by sync, status, init, env/env get, target lists, "
-            "target add, target claims, doctor, and ai",
+            "target add, target claims, slot, doctor, and ai",
             parser.state.parser or parser,
         )
         error.code = "unsupported_format"
@@ -678,7 +715,7 @@ def _select_command_directory(args: argparse.Namespace, state: ParseState) -> Pa
         resolve_start_directory(value)
     start = resolve_start_directory(args.cwd)
     exact = (
-        args.cmd in {"init", "hook", "gc"}
+        args.cmd in {"init", "hook", "gc", "slot"}
         or (args.cmd == "status" and args.scope == "all")
         or (args.cmd == "env" and args.env_cmd in {"set", "release"})
         or (
@@ -809,6 +846,61 @@ def _dispatch_target_add(args: argparse.Namespace, cwd: Path, state: ParseState)
     return emit_result(result, state.format, render_text=render_added_target)
 
 
+def _dispatch_slot(args: argparse.Namespace, cwd: Path, state: ParseState) -> int:
+    from .cli_output import emit_result, render_slot_result  # noqa: PLC0415
+    from .results import CommandResult, Diagnostic  # noqa: PLC0415
+    from .slots import claim_slot, list_slots, release_slot, renew_slot  # noqa: PLC0415
+
+    command = f"slot {args.slot_cmd}"
+    try:
+        if args.slot_cmd == "claim":
+            result = claim_slot(
+                args.pool,
+                holder=args.holder,
+                checkout=str(cwd.resolve()),
+                pid=args.pid,
+                vm_name=args.vm_name,
+                ttl=args.ttl,
+                key=args.key,
+                wait=args.wait,
+            )
+        elif args.slot_cmd == "renew":
+            result = renew_slot(
+                args.claim_id,
+                pid=args.pid,
+                vm_name=args.vm_name,
+                holder=args.holder,
+                ttl=args.ttl,
+                no_ttl=args.no_ttl,
+            )
+        elif args.slot_cmd == "release":
+            result = release_slot(args.claim_id)
+        else:
+            result = list_slots(args.pool)
+    except ApplicationError as error:
+        result = CommandResult(
+            command=command,
+            status="error",
+            exit_code=error.exit_code,
+            error=Diagnostic(error.code, str(error)),
+        )
+    except (OSError, ValueError) as error:
+        result = CommandResult(
+            command=command,
+            status="error",
+            exit_code=1,
+            error=Diagnostic("io_error", str(error)),
+        )
+    except KeyboardInterrupt:
+        result = CommandResult(
+            command=command,
+            status="error",
+            exit_code=130,
+            error=Diagnostic("interrupted", "Slot operation interrupted."),
+        )
+    return emit_result(result, state.format, render_text=render_slot_result)
+
+
 def _dispatch(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0912 — one return/branch per subcommand; this is the dispatch table
     if argv is None:
         argv = sys.argv[1:]
@@ -852,6 +944,8 @@ def _dispatch(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0912 �
 
     if args.cmd == "ai":
         return _dispatch_ai(args)
+    if args.cmd == "slot":
+        return _dispatch_slot(args, cwd, state)
     if args.cmd == "hook":
         if args.hook_cmd != "post-checkout":
             parser.error("hook requires an event")

@@ -8,6 +8,9 @@ is the canonical contributor summary. These docs go deeper, per subsystem.
 ## Module docs
 - [registry.md](registry.md) — `registry.py`: the machine-wide `fcntl`-locked TSV coordinator
   (ports/kv/devices), port allocation, lazy GC, row-forgery prevention.
+- [slots.md](slots.md) — `slot_types.py` + `slot_backend.py` + `slots.py`: machine-wide
+  capacity-limited VM slot pools, Tart inspection, PID start-time liveness, FIFO wait queue, and
+  read-only inspection.
 - [provisioning.md](provisioning.md) — `provisioning.py`: `provision()` resource resolution and
   the output writers.
 - [recipe-and-templates.md](recipe-and-templates.md) — `recipe.py` + `tomlio.py`: recipe/local/global

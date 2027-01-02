@@ -26,12 +26,18 @@ from .constants import (
     GLOBAL_CONFIG_NAME,
     KV_REGISTRY,
     LOCAL_NAME,
+    MAX_SLOT_TTL_SECONDS,
+    POOL_KINDS,
+    POOL_NAME_RE,
     PORT_REGISTRY,
     RECIPE_NAME,
     REGISTRY_DIR,
+    SLOT_CLAIM_REGISTRY,
+    SLOT_WAITER_REGISTRY,
     STATE_HOME,
     TARGET_TYPES,
     TARGET_VARIANT_RE,
+    VM_BACKENDS,
     state_directory,
 )
 
@@ -206,6 +212,7 @@ from .recipe import (
     CommandSpec,
     GlobalConfig,
     LocalConfig,
+    PoolConfig,
     Recipe,
     Settings,
     TemplateError,
@@ -228,6 +235,9 @@ from .scanner import (
     _expand_workspace_globs,
     select_loader,
 )
+from .slot_backend import is_process_alive, list_tart_vms, probe_pool_vms, process_start_time
+from .slot_types import SlotClaim, SlotWaiter, VmInfo, VmProbeResult
+from .slots import claim_slot, gc_slots, list_slots, release_slot, renew_slot
 from .status import ClaimListRow, TargetInventoryRow
 from .target_commands import (
     cmd_destroy,

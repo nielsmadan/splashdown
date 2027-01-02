@@ -23,7 +23,7 @@ Do you have any of these problems?
 Splashdown solves them. Pin system resources to your checkouts, keep track of them globally, automatically select free ones when creating new worktrees.
 
 - **Automatic.** A `post-checkout` git hook allocates this checkout's free ports and env vars on every branch switch or `git worktree add`, with no manual editing.
-- **Machine-wide.** A global registry coordinates ports and physical-device claims across every repo and worktree.
+- **Machine-wide.** A global registry coordinates ports, physical-device claims, and capacity-limited VM slot pools across every repo and worktree.
 - **Framework-aware.** It detects your stack and wires the env loader, the git hook, and per-checkout iOS simulators and Android emulators.
 
 📖 **Full documentation: [splashdown.dev](https://splashdown.dev)**
@@ -39,6 +39,11 @@ Inspection creates no state and runs no preparation commands. Use `splash env` t
 `splash env` lists stored assignments without changing state or requiring a valid recipe.
 `splash env get KEY` prints one exact stored value. Both support `--format json` with the shared
 result envelope. See [environment commands](https://splashdown.dev/cli/) for selection and errors.
+
+`splash slot` coordinates machine-wide, capacity-limited VM slot pools configured under
+`[pools.<name>]` in `~/.config/splashdown/config.toml` (for example Tart macOS VMs). Claim, wait in
+FIFO order, renew, release, and inspect slots read-only with `--format text|json`. See
+[slot pools](https://splashdown.dev/cli/#slot-pools) and [settings](https://splashdown.dev/settings/#slot-pools).
 
 ## Status
 

@@ -18,9 +18,12 @@ from .constants import (
     ENV_NAME_RE,
     GLOBAL_CONFIG_NAME,
     LOCAL_NAME,
+    POOL_KINDS,
+    POOL_NAME_RE,
     RECIPE_NAME,
     TARGET_TYPES,
     TARGET_VARIANT_RE,
+    VM_BACKENDS,
     normalized_env_reference,
 )
 from .errors import DeviceError
@@ -214,6 +217,9 @@ def template_refs(tpl: str) -> set[str]:
 _WORKSPACES = ("single", "pnpm", "yarn", "npm", "cargo", "gradle")
 _RECIPE_SECTIONS = {"project", "apps", "resources", "targets", "setup", "bootstrap"}
 _CONFIG_SECTIONS = {"settings", "targets"}
+_GLOBAL_CONFIG_SECTIONS = {"settings", "targets", "pools"}
+_POOL_FIELDS: dict[str, set[str]] = {"vm": {"kind", "backend", "capacity"}}
+_POOL_REQUIRED: dict[str, tuple[str, ...]] = {"vm": ("kind", "backend", "capacity")}
 _PROJECT_FIELDS = {
     "workspace",
     "loader",
@@ -871,6 +877,16 @@ def _reject_legacy_devices(data: dict[str, Any], *, source: str) -> None:
         )
 
 
+def _reject_local_pools(data: dict[str, Any], *, source: str) -> None:
+    if "pools" in data:
+        _schema_error(
+            source,
+            "pools",
+            problem="machine-wide section",
+            expected=f"[pools.<name>] in the machine-wide {GLOBAL_CONFIG_NAME}",
+        )
+
+
 def _parse_targets_section(
     data: dict[str, Any], *, source: str
 ) -> dict[str, dict[str, dict[str, Any]]]:
@@ -915,6 +931,7 @@ class Recipe:
         self.path = path
         source = _source(path, RECIPE_NAME)
         _reject_legacy_devices(data, source=source)
+        _reject_local_pools(data, source=source)
         _allowed_keys(data, _RECIPE_SECTIONS, source=source, path="document")
         self.resources = _validate_resources(data, source=source, base_dir=path.parent)
         self.setup = _validate_setup(data, source=source)
@@ -979,11 +996,17 @@ class _TargetConfig:
         self.path = path
         source = _source(path, self._source_name)
         _reject_legacy_devices(data, source=source)
-        _allowed_keys(data, _CONFIG_SECTIONS, source=source, path="document")
+        if not self._machine_wide:
+            _reject_local_pools(data, source=source)
+        allowed = _GLOBAL_CONFIG_SECTIONS if self._machine_wide else _CONFIG_SECTIONS
+        _allowed_keys(data, allowed, source=source, path="document")
         self.settings = _parse_settings(data, source=source, machine_wide=self._machine_wide)
         self.targets: dict[str, dict[str, dict[str, Any]]] = _parse_targets_section(
             data,
             source=source,
+        )
+        self.pools: dict[str, PoolConfig] = (
+            _parse_pools_section(data, source=source) if self._machine_wide else {}
         )
 
     @classmethod
@@ -1033,13 +1056,80 @@ GLOBAL_SKELETON = """\
 #
 # [settings]
 # prefix_match = false
+#
+# Machine-wide capacity-limited slot pools (optional):
+#
+# [pools.macos]
+# kind     = "vm"
+# backend  = "tart"
+# capacity = 2
 """
+
+
+@dataclass(frozen=True)
+class PoolConfig:
+    """Machine-wide capacity-limited slot pool definition."""
+
+    name: str
+    kind: str
+    capacity: int
+    backend: str | None = None
+
+
+def _parse_pools_section(data: dict[str, Any], *, source: str) -> dict[str, PoolConfig]:
+    raw = _table(data.get("pools", {}), source=source, path="pools")
+    pools: dict[str, PoolConfig] = {}
+    for name, raw_spec in raw.items():
+        path = f"pools.{name}"
+        if not POOL_NAME_RE.fullmatch(name):
+            _schema_error(
+                source,
+                path,
+                problem=f"invalid pool name `{name}`",
+                expected="a name matching [A-Za-z][A-Za-z0-9_-]*",
+            )
+        spec = _table(raw_spec, source=source, path=path)
+        if "kind" not in spec:
+            _schema_error(
+                source,
+                path,
+                problem="missing field `kind`",
+                expected="one of " + ", ".join(POOL_KINDS),
+            )
+        kind = _enum(spec["kind"], set(POOL_KINDS), source=source, path=f"{path}.kind")
+        _allowed_keys(spec, _POOL_FIELDS[kind], source=source, path=path)
+        for required in _POOL_REQUIRED[kind]:
+            if required not in spec:
+                _schema_error(
+                    source,
+                    path,
+                    problem=f"missing field `{required}`",
+                    expected=", ".join(_POOL_REQUIRED[kind]),
+                )
+        backend: str | None = None
+        if kind == "vm":
+            backend = _enum(
+                spec["backend"],
+                set(VM_BACKENDS),
+                source=source,
+                path=f"{path}.backend",
+            )
+        capacity = spec["capacity"]
+        if type(capacity) is not int or capacity <= 0:
+            _schema_error(
+                source,
+                f"{path}.capacity",
+                problem=f"got {capacity!r}",
+                expected="a positive integer",
+            )
+        pools[name] = PoolConfig(name=name, kind=kind, backend=backend, capacity=capacity)
+    return pools
 
 
 class GlobalConfig(_TargetConfig):
     """Machine-wide config from ~/.config/splashdown/config.toml. Holds
-    [targets.<type>.<variant>] variants shared across every project (the
-    [settings] table in the same file is read separately by load_settings)."""
+    [targets.<type>.<variant>] variants, [settings], and [pools.<name>] pools
+    shared across every project."""
 
     _source_name = GLOBAL_CONFIG_NAME
     _machine_wide = True

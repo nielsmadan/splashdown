@@ -50,7 +50,14 @@ splash env get KEY [--cwd PATH]
 splash env set KEY=VALUE [--cwd PATH]
 splash env release [KEY] [--cwd PATH]
 
-splash gc                           # drop dead-checkout entries (ports, vars, sims)
+splash slot claim POOL [--holder LABEL] [--pid PID] [--vm NAME]
+                  [--ttl SECONDS] [--key TOKEN] [--wait SECONDS] [--format text|json]
+splash slot renew CLAIM_ID [--pid PID] [--vm NAME] [--holder LABEL]
+                  [--ttl SECONDS | --no-ttl] [--format text|json]
+splash slot release CLAIM_ID [--format text|json]
+splash slot list [POOL] [--format text|json]
+
+splash gc                           # drop dead-checkout entries (ports, vars, sims, slots)
 
 splash completion [bash|zsh]        # print shell-completion script (eval it in your rc)
 ```
@@ -79,7 +86,7 @@ For an unassigned `set` resource without a default, supply its value with
 supplied value wins, and every supplied format must be valid. Long options require their exact
 spelling. Use `splash help target add` for contextual help. Help and version always print text.
 Completion prints shell code and rejects JSON. `--format` applies to sync, status, init,
-`env`, `env get`, bare `target`, `target add`, `target claims`, `target claim`, and `ai` commands.
+`env`, `env get`, bare `target`, `target add`, `target claims`, `target claim`, `slot`, and `ai` commands.
 Other combinations are usage errors. Status reports and environment values go to stdout.
 Diagnostics go to stderr.
 
@@ -286,5 +293,77 @@ atomically transfers a live owner's claim. `release VARIANT --force` clears it w
 A forced transfer or release queues a warning for the displaced checkout. Its next ordinary
 checkout-scoped command prints and consumes the warning once. Completion, help, version output,
 `ai` commands, and the hidden post-checkout command do not consume it. `splash deinit` releases the checkout's
-claims and pending notices. `splash gc` removes claims for deleted checkouts and expired or
-dead-checkout notices.
+claims and pending notices. `splash gc` removes claims for deleted checkouts, expired or
+dead-checkout notices, and eligible stale slot claims that have no running VM attached.
+
+## Slot pools
+
+`splash slot` coordinates machine-wide, capacity-limited pools configured under `[pools.<name>]` in
+`~/.config/splashdown/config.toml` (honors `$XDG_CONFIG_HOME`). See [slot pool settings](settings.md#slot-pools)
+for the schema. Every `slot` subcommand supports `--format text|json` using the shared result
+envelope and works from any directory without requiring a recipe or Git repository.
+
+### `splash slot claim POOL`
+
+Claims one slot from `POOL`.
+
+- `--holder LABEL`: optional caller or owner label.
+- `--pid PID`: optional owner process ID. Splashdown verifies the process is running and records
+  its start time (`owner_started_at`) so PID reuse cannot produce false-positive liveness.
+- `--vm NAME`: optional VM name attached to the claim.
+- `--ttl SECONDS`: optional positive integer time-to-live (at most 2,592,000 seconds, 30 days).
+  Omit for no TTL expiry.
+- `--key TOKEN`: optional idempotency key scoped per pool. If an active, non-expired, non-dead
+  claim with the same key already exists in `POOL`, that claim is returned with `reused: true`
+  instead of consuming another slot.
+- `--wait SECONDS`: optional positive wait timeout. Waits in FIFO arrival order when capacity is
+  full. Active queued waiters take precedence over new non-blocking claims. Waiter state is cleaned
+  up on acquisition, timeout, or interruption (`SIGINT` or `SIGTERM`).
+
+Before checking capacity, `claim` auto-reclaims claims in `POOL` whose owner is dead or whose TTL
+has expired when no running VM is attached. A dead or expired claim with a still-running VM stays
+counted in `occupied` and is flagged `stale: true` with `stale_reason`. Running untracked Tart VMs
+also count in `occupied`. Cached OCI base images and stopped local VMs are ignored for running VM
+capacity.
+
+Successful `data` fields are `claim_id`, `pool`, `kind`, `holder`, `checkout`, `claimed_at`,
+`expires_at`, `key`, `owner_pid`, `owner_started_at`, `vm_name`, and `reused`.
+
+### `splash slot renew CLAIM_ID`
+
+Atomically updates or adopts an existing claim (even if stale, as long as it has not been released
+or reclaimed). Accepts `--pid`, `--vm`, `--holder`, and mutually exclusive `--ttl` or `--no-ttl`.
+Updating `--pid` re-captures `owner_started_at`. Fails with `claim_not_found` if the claim does not
+exist or has already been released or reclaimed.
+
+### `splash slot release CLAIM_ID`
+
+Releases an existing claim and frees its slot for queued waiters or subsequent claims. Returns the
+released claim fields plus `released: true`. Fails with `claim_not_found` if missing.
+
+### `splash slot list [POOL]`
+
+Strictly read-only inspection of all configured pools or one named `POOL`. It acquires no write
+locks, writes no files, and creates no missing state directory.
+
+Each entry in `data.pools` reports:
+
+- `pool`, `kind`, `backend`, `capacity`, `active` (valid non-stale claims), `occupied` (active
+  claims plus stale claims with a running or unknown-state VM plus untracked running VMs), `free`
+  (`max(0, capacity - occupied)`), and `vm_probe_ok`.
+- `claims`: per-claim fields plus `owner_alive`, `vm_state`, `stale`, and `stale_reason`.
+- `waiters`: active FIFO waiters with `position`, `waiter_id`, `holder`, `checkout`, `since`, and
+  `deadline`.
+- `untracked_vms`: running Tart VMs not matched to any claim (`name` and `state`).
+
+If `tart` is missing or the probe fails, `list` degrades gracefully with exit 0, a
+`vm_probe_failed` warning, `vm_probe_ok: false`, and `vm_state: "unknown"` for VM-attached claims.
+
+### Exit codes
+
+| Code | Error codes | Meaning |
+| --- | --- | --- |
+| `0` | none | Claim granted or reused, renew succeeded, release succeeded, or list succeeded (including degraded VM probe warnings). |
+| `1` | `pool_not_found`, `claim_not_found`, `invalid_config`, `registry_read_error`, `process_probe_failed`, `io_error` | Lookup, configuration, process probe, or state I/O failure. |
+| `2` | `slot_busy`, `wait_timeout`, `invalid_arguments`, `invalid_pid`, `unsupported_format` | Capacity contention, wait timeout, or invalid arguments. |
+| `130` | `interrupted` | Interrupted while waiting (`SIGINT` or `SIGTERM`). |

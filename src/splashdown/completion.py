@@ -111,6 +111,15 @@ def available_platform_completer(
     return [platform for platform in ("ios", "android", "any") if platform.startswith(prefix)]
 
 
+def pool_completer(prefix: str, parsed_args: argparse.Namespace, **kwargs: object) -> list[str]:
+    """Configured machine-wide slot pool names only; never probe VMs or registry state."""
+    try:
+        pools = GlobalConfig.load(_global_config_path()).pools
+        return sorted(name for name in pools if name.startswith(prefix))
+    except Exception:  # noqa: BLE001 — a completer must never raise on <Tab>
+        return []
+
+
 def install(parser: argparse.ArgumentParser) -> None:
     """Enable argcomplete for `parser`. No-op (and no import) unless a shell
     completion is actively running, so the normal/hook path pays nothing."""
