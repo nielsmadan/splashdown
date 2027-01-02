@@ -145,9 +145,9 @@ ownership is a comment- and whitespace-aware question `tomllib` cannot answer.
   recipe, emit the safe structure-only form and direct the user to manual configuration rather
   than guessing.
 
-Release and Homebrew maintenance live in [docs/tech/release.md](docs/tech/release.md). Never tag a
-release unless explicitly asked, and keep release version, lock, and tag ordering as documented
-there.
+Release and Homebrew maintenance live in [docs/tech/release.md](docs/tech/release.md). Tag a
+release only when asked to or when releasing is your role, and keep release version, lock, and tag
+ordering as documented there.
 
 ## Documentation
 
